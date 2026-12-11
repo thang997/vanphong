@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { FileCheck2, FileText, House, PanelLeftClose, PanelLeftOpen, Settings, type LucideIcon } from "lucide-react";
+import { FileCheck2, FilePlus2, FileText, House, PanelLeftClose, PanelLeftOpen, Settings, type LucideIcon } from "lucide-react";
 import { useNav, type Page } from "./store/nav";
 import { useT, type TKey } from "./store/lang";
 import { Home } from "./pages/Home";
@@ -10,6 +10,7 @@ import { UpdateButton, UpdateHost, startUpdater, useAppVersion } from "./ui/upda
 
 const PdfPage = lazy(() => import("./pages/pdf"));
 const ReviewPage = lazy(() => import("./pages/review"));
+const AppendixPage = lazy(() => import("./pages/appendix"));
 const SettingsPage = lazy(() => import("./pages/settings"));
 
 type NavItem = { id: Page; label: TKey; short: TKey; icon: LucideIcon; color: string };
@@ -17,6 +18,7 @@ const NAV: NavItem[] = [
   { id: "home", label: "nav.home", short: "nav.home", icon: House, color: "var(--accent)" },
   { id: "pdf", label: "nav.pdf", short: "nav.pdf", icon: FileText, color: "var(--pdf)" },
   { id: "review", label: "nav.review", short: "nav.reviewShort", icon: FileCheck2, color: "var(--word)" },
+  { id: "appendix", label: "nav.appendix", short: "nav.appendixShort", icon: FilePlus2, color: "var(--appx)" },
 ];
 const NAV_KEY = "vanphong.navWide";
 
@@ -84,6 +86,7 @@ export function App() {
         <PageSlot id="home"><Home /></PageSlot>
         {mounted.includes("pdf") && <PageSlot id="pdf"><PdfPage /></PageSlot>}
         {mounted.includes("review") && <PageSlot id="review"><ReviewPage /></PageSlot>}
+        {mounted.includes("appendix") && <PageSlot id="appendix"><AppendixPage /></PageSlot>}
         {mounted.includes("settings") && <PageSlot id="settings"><SettingsPage /></PageSlot>}
       </main>
       <ConfirmHost />

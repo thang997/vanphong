@@ -6,6 +6,8 @@ import { getLang, t } from "../../store/lang";
 export type ProfileMode = "conform" | "template";
 
 export interface Profile {
+  /** Phiên bản thông số mẫu mặc định (đổi khi quy chuẩn mặc định đổi → mẫu mặc định đã lưu được làm mới). */
+  rev?: number;
   mode: ProfileMode;
   name: string;
   paperA4: boolean;
@@ -36,7 +38,8 @@ export interface Profile {
 }
 
 export const DEFAULT_PROFILE: Profile = {
-  mode: "conform",
+  rev: 2,
+  mode: "template",
   name: "Hợp đồng chung",
   paperA4: true,
   font: "Times New Roman",
@@ -46,7 +49,7 @@ export const DEFAULT_PROFILE: Profile = {
   marginLeft: 30,
   marginRight: 20,
   justify: true,
-  lineSpacing: 1.3,
+  lineSpacing: 1,
   removeColors: true,
   removeHighlight: true,
   unifyFonts: true,
@@ -55,14 +58,20 @@ export const DEFAULT_PROFILE: Profile = {
   spaceAfter: 6,
   titleSize: 16,
   contractLayout: true,
-  pageNumbers: true,
+  pageNumbers: false,
 };
 
 /** Run xem trước: `c` = hiện chữ hoa. */
 export interface PRun { t: string; b: boolean; i: boolean; u: boolean; c: boolean; sz: number }
 export interface PPara { i: number; align: "left" | "center" | "right" | "both"; heading: boolean; list: boolean; runs: PRun[] }
 /** Bảng: `borders` = có kẻ viền (bảng ẩn viền dùng để dàn trang thì không); `cols` = độ rộng cột (%). */
-export type Block = ({ type: "p" } & PPara) | { type: "table"; rows: PPara[][][]; borders: boolean; cols: number[] };
+/** Ô bảng: `span` cột gộp, `rows` dòng gộp (0 = ô bị gộp vào ô phía trên, không vẽ), `fill` màu nền, `valign` canh dọc. */
+export interface CellInfo { span: number; rows: number; fill: string | null; valign: "center" | "bottom" | null }
+/** `section`: mở một phần trang (bề rộng giấy mm, hướng, lề trên / phải / dưới / trái mm). */
+export type Block =
+  | ({ type: "p" } & PPara)
+  | { type: "table"; rows: PPara[][][]; borders: boolean; cols: number[]; cells: CellInfo[][] }
+  | { type: "section"; width: number; landscape: boolean; margins: [number, number, number, number] };
 
 export interface Issue {
   id: string;

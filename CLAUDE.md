@@ -1,6 +1,6 @@
 # Văn Phòng (VanPhong)
 
-App desktop cho **nhân viên văn phòng** (không phải lập trình viên): xem & kiểm chữ ký PDF, soát hợp đồng Word.
+App desktop cho **nhân viên văn phòng** (không phải lập trình viên): xem & kiểm chữ ký PDF, soát hợp đồng Word, tạo phụ lục hợp đồng.
 Giao tiếp với người dùng bằng tiếng Việt. Giao diện **song ngữ Việt / Anh** (mặc định tiếng Việt), chữ dễ hiểu, không thuật ngữ kỹ thuật.
 
 Tách từ DevStation (D:\devstation): phần PDF chép sang (repo riêng, không dùng chung code). Sửa lỗi PDF ở một bên
@@ -13,7 +13,7 @@ Việc nặng (đọc/ghi file, kiểm chữ ký, xử lý .docx) chạy phía R
 ## Giao diện — hướng "Bàn làm việc"
 - Font Segoe UI 14px, bo góc mềm (thẻ 10–14px, nút 8px), đổ bóng nhẹ. KHÁC DevStation (tối, vuông, kiểu IDE) — đây là app
   cho dân văn phòng. Sáng: nền `#f5f6f8`, thẻ trắng. Tối: than chì ấm (`--bg #16191f`, thẻ `#1f232b`), cùng bố cục bo mềm.
-- Menu trái: Trang chủ / PDF / Soát văn bản; cuối menu: nút "Có bản mới vX" (khi đã tải xong bản cập nhật), **Cài đặt**,
+- Menu trái: Trang chủ / PDF / Soát văn bản / Tạo phụ lục; cuối menu: nút "Có bản mới vX" (khi đã tải xong bản cập nhật), **Cài đặt**,
   số phiên bản nhỏ. Menu rộng (có chữ) hoặc thu gọn (icon + chữ nhỏ) do người dùng bấm nút "Thu gọn / Mở rộng menu" ở cuối menu, nhớ ở localStorage `vanphong.navWide` — không tự đổi khi chuyển trang.
 - Mọi nút có chữ kèm icon `lucide-react` đứng trước. Không emoji làm icon.
 - Lời lẽ đời thường: "Che thông tin" (không phải "Redact"), "Chữ ký hợp lệ", "Lưu bản đã soát"…
@@ -24,7 +24,7 @@ Việc nặng (đọc/ghi file, kiểm chữ ký, xử lý .docx) chạy phía R
 ## Ngôn ngữ (Việt / Anh) — `src/store/lang.ts`, `src/locales/{vi,en}.json`
 - **KHÔNG viết chuỗi giao diện thẳng trong code** (kể cả title, aria-label, placeholder, toast, confirmDialog, banner).
   Thêm khoá vào CẢ HAI file JSON (cùng cấu trúc, khoá `<nhóm>.<tên>`: common, nav, app, home, settings, update, keys,
-  pdf, sig, redact, review). Test `src/store/lang.test.ts` bắt lệch khoá / lệch biến `{tên}` giữa hai file.
+  pdf, sig, redact, review, appx). Test `src/store/lang.test.ts` bắt lệch khoá / lệch biến `{tên}` giữa hai file.
 - `vi.json` là gốc, nằm sẵn trong bundle; kiểu `TKey` sinh từ vi.json → gõ sai/thiếu khoá là lỗi build. `en.json` tải lười
   (`loadLang()` ở main.tsx trước lần vẽ đầu). Thiếu bản dịch thì lùi về tiếng Việt.
 - Trong component: `const tr = useT(); tr("pdf.find")`, biến `tr("pdf.pageN", { n })` (`tr` cố định theo ngôn ngữ — đưa vào
@@ -79,10 +79,21 @@ Việc nặng (đọc/ghi file, kiểm chữ ký, xử lý .docx) chạy phía R
 - `src/store/nav.ts` — trang hiện tại, `openFile(path)` (theo đuôi file → đúng trang), `pickFiles`, kéo-thả `openDropped`;
   mỗi trang gọi `registerOpener(kind, fn)` / `registerDropper(kind, fn)` khi nạp.
 - `src/store/recent.ts` — file mở gần đây dùng chung (PDF + Word), hiện ở Trang chủ. Trang mở file xong gọi `addRecent`.
-- `src/pages/Home.tsx` — Trang chủ. `src/pages/pdf/` — PDF. `src/pages/review/` — Soát văn bản.
+- `src/pages/Home.tsx` — Trang chủ. `src/pages/pdf/` — PDF. `src/pages/review/` — Soát văn bản. `src/pages/appendix/` — Tạo phụ lục.
 - `src/ui/` — component dùng chung (Modal, confirm, Loading, toast, updater, ShortcutsSheet, configTransfer…).
 - `src/store/lang.ts` (ngôn ngữ), `src/store/theme.ts` (theme), `src/pages/settings/` (Cài đặt).
-- Rust: `src-tauri/src/pdf*.rs` (PDF), `docx*.rs` (Soát văn bản), `files.rs` (file mở từ Explorer, theme cửa sổ, xuất/nhập cài đặt), `update.rs` (tự cập nhật), `main.rs` đăng ký lệnh.
+- Rust: `src-tauri/src/pdf*.rs` (PDF), `docx*.rs` (Soát văn bản; `docx/appendix.rs` + `docx/xlsx.rs` = Tạo phụ lục), `files.rs` (file mở từ Explorer, theme cửa sổ, xuất/nhập cài đặt), `update.rs` (tự cập nhật), `main.rs` đăng ký lệnh.
+
+## Tạo phụ lục — `src/pages/appendix/`, `src-tauri/src/docx/appendix.rs`, `docx/xlsx.rs`
+- Vào: hợp đồng gốc .docx (đọc số HĐ, loại HĐ, ngày ký, căn cứ, hai bên từ bảng/đoạn "BÊN …: tên", giá trị HĐ, % VAT, thứ tự
+  ô ký) + bảng khối lượng (.xlsx tự đọc bằng zip+XML, hoặc dán bảng Tab từ Excel). Dòng tiêu đề nhận theo tên cột (TT, Nội dung,
+  Ký mã hiệu, Hãng, Xuất xứ, ĐVT, KL/SL, Đơn giá, Thành tiền); lấy dòng tới "Tổng/Cộng/Thuế"; số làm tròn (khử nhiễu 2069999.99…).
+- Ra: file .docx MỚI theo mẫu PL01 (TNR 13, lề 2/2/2/3 cm, bảng 12): quốc hiệu, PHỤ LỤC nn, căn cứ, hai bên, Điều 1 bảng + tổng/VAT,
+  Điều 2 giá trị trước/sau + bằng chữ (`money_words`), Điều 3 điều khoản chung, khối ký. Cột ký mã hiệu/hãng/xuất xứ trống hết thì bỏ.
+- Tiền tính giống nhau ở TS (`api.ts` amount/totals) và Rust: thành tiền = round(KL × đơn giá), VAT = round(tổng × %).
+- Lời văn trong phụ lục (căn cứ hay dùng, điều khoản chung, câu dẫn Điều 1) là nội dung văn bản → luôn tiếng Việt, nằm phía Rust.
+- Lưu: gợi ý `<tên hợp đồng>-PL<số>.docx` cạnh hợp đồng; chặn lưu đè hợp đồng gốc. Test thật:
+  `VP_DOCX=… VP_XLSX=… VP_OUT=… cargo test appendix_real -- --ignored --nocapture`.
 
 ## Lệnh
 - `npm run app:dev` — chạy app (Vite port 1440).

@@ -39,6 +39,11 @@ fn main() {
             docx::docx_close,
             docx::docx_default_profile,
             docx::docx_open_path,
+            docx::appendix::appendix_defaults,
+            docx::appendix::appendix_contract,
+            docx::appendix::appendix_sheet,
+            docx::appendix::appendix_paste,
+            docx::appendix::appendix_save,
             // File mở từ Explorer + lệnh file dùng chung (files.rs).
             files::open_files_take,
             files::reveal_in_explorer,

@@ -29,10 +29,13 @@
 .rv-msg-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
 /* ── Trang giấy: luôn trắng như giấy thật (cả theme tối) → màu bên trong cố định, KHÔNG dùng biến theme. ── */
+.rv-pages { display: flex; flex-direction: column; gap: 20px; }
 .rv-paper {
   width: min(794px, 100%); margin: 0 auto; background: #fff; box-shadow: var(--page-shadow);
   container-type: inline-size; color: #111; user-select: text; min-height: 400px; display: flow-root;
 }
+/* Trang xoay ngang (phụ lục, bảng kê): A4 ngang. */
+.rv-paper.land { width: min(1123px, 100%); }
 .rv-page { white-space: pre-wrap; tab-size: 4; word-wrap: break-word; }
 .rv-p { margin: 0; }
 .rv-p.a-left { text-align: left; }
@@ -42,7 +45,7 @@
 .rv-p.li { padding-left: 1.4em; position: relative; }
 .rv-p.li::before { content: "•"; position: absolute; left: 0.4em; }
 .rv-tbl { width: 100%; border-collapse: collapse; margin: 0.3em 0; table-layout: fixed; }
-.rv-tbl td { border: 1px solid #9aa1ab; padding: 0.15em 0.35em; vertical-align: top; overflow-wrap: anywhere; }
+.rv-tbl td { border: 1px solid #555; padding: 0.15em 0.35em; vertical-align: top; overflow-wrap: anywhere; }
 /* Bảng ẩn viền (thông tin các bên, chữ ký…): không kẻ khung, giống Word. */
 .rv-tbl.nb td { border-color: transparent; }
 

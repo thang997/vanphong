@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
  * hàng nút (một nút chính), rồi các dòng ghi chú nhỏ. Đặt trong `.empty-page > .empty-inner`.
  */
 export function EmptyHero({ kind, icon, title, desc, actions, children }: {
-  kind: "pdf" | "word";
+  kind: "pdf" | "word" | "appx";
   icon: ReactNode;
   title: string;
   desc: string;

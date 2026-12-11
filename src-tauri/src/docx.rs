@@ -7,12 +7,14 @@
 //! - `spell`  — luật chính tả tiếng Việt
 //! - `track`  — ghi chỗ sửa dạng `w:del` / `w:ins`
 
+pub mod appendix;
 mod format;
 mod layout;
 mod spell;
 mod text;
 mod track;
 mod xml;
+mod xlsx;
 
 pub use format::Profile;
 use format::{Change, Styles};
@@ -89,6 +91,12 @@ fn theme_fonts(src: &str) -> (String, String) {
         ),
         Err(_) => ("Calibri".into(), "Calibri Light".into()),
     }
+}
+
+/// Tên phần đầu trang / chân trang ("word/header1.xml", "word/footer2.xml").
+fn is_header_footer(name: &str) -> bool {
+    let f = name.rsplit('/').next().unwrap_or(name);
+    f.starts_with("header") || f.starts_with("footer")
 }
 
 impl Package {
@@ -321,7 +329,8 @@ impl Package {
                 document = Some(&mut d.root);
             } else if Some(name) == self.styles.as_ref() {
                 styles = Some(&mut d.root);
-            } else if self.others.contains(name) {
+            } else if self.others.contains(name) && !is_header_footer(name) {
+                // đầu trang, chân trang (logo, số trang): giữ nguyên
                 others.push(&mut d.root);
             }
         }
@@ -507,12 +516,25 @@ pub enum Block {
         borders: bool,
         /// Độ rộng cột (tỉ lệ %, theo `w:tblGrid`).
         cols: Vec<f32>,
+        /// Thông tin từng ô (theo dòng / ô): gộp, màu nền, canh dọc.
+        cells: Vec<Vec<CellInfo>>,
     },
+    /// Bắt đầu một phần trang (khổ, hướng, lề — mm); các khối sau thuộc phần này.
+    Section { width: f32, landscape: bool, margins: [f32; 4] },
 }
 
 /// Bảng có viền không: `w:tblBorders` của bảng, không có thì của kiểu bảng (styles.xml).
 fn table_borders(tbl: &El, styles: Option<&El>) -> bool {
     let visible = |b: &El| b.elements().any(|x| !matches!(x.attr("val").as_deref(), Some("none" | "nil") | None));
+    // viền kẻ trên từng ô (bảng chép từ Excel)
+    let cell_borders = tbl
+        .elements()
+        .filter(|r| r.is("tr"))
+        .flat_map(|r| r.elements().filter(|c| c.is("tc")))
+        .any(|tc| tc.child("tcPr").and_then(|p| p.child("tcBorders")).map(|b| visible(b)).unwrap_or(false));
+    if cell_borders {
+        return true;
+    }
     let pr = tbl.child("tblPr");
     if let Some(b) = pr.and_then(|p| p.child("tblBorders")) {
         return visible(b);
@@ -529,6 +551,105 @@ fn table_borders(tbl: &El, styles: Option<&El>) -> bool {
         cur = st.child("basedOn").and_then(|b| b.attr("val"));
     }
     false
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CellInfo {
+    /// Số cột gộp ngang.
+    span: u32,
+    /// Số dòng gộp dọc; 0 = ô bị gộp vào ô phía trên (không vẽ).
+    rows: u32,
+    /// Màu nền ("E2EFDA"); None = không tô.
+    fill: Option<String>,
+    /// Canh dọc: "center" | "bottom"; None = trên.
+    valign: Option<String>,
+}
+
+/// Phần trang của sectPr: (bề rộng mm, ngang?, lề trên / phải / dưới / trái mm).
+fn section_info(s: Option<&El>) -> (f32, bool, [f32; 4]) {
+    let n = |e: Option<&El>, a: &str| e.and_then(|x| x.attr(a)).and_then(|v| v.parse::<f64>().ok());
+    let sz = s.and_then(|s| s.child("pgSz"));
+    let (w, h) = (n(sz, "w").unwrap_or(11906.0), n(sz, "h").unwrap_or(16838.0));
+    let land = sz.and_then(|z| z.attr("orient")).as_deref() == Some("landscape") || w > h;
+    let m = s.and_then(|s| s.child("pgMar"));
+    let mm = |v: f64| (v.abs() * 25.4 / 1440.0) as f32;
+    let side = |a: &str| mm(n(m, a).unwrap_or(1440.0));
+    let gutter = mm(n(m, "gutter").unwrap_or(0.0));
+    (mm(w), land, [side("top"), side("right"), side("bottom"), side("left") + gutter])
+}
+
+/// Ô của bảng: gộp (`w:gridSpan`, `w:vMerge`), màu nền, canh dọc. Xem `Block::Table::cells`.
+fn table_cells(tbl: &El) -> Vec<Vec<CellInfo>> {
+    let spans = table_spans(tbl);
+    tbl.elements()
+        .filter(|e| e.is("tr"))
+        .zip(spans)
+        .map(|(tr, sp)| {
+            tr.elements()
+                .filter(|e| e.is("tc"))
+                .zip(sp)
+                .map(|(tc, [span, rows])| {
+                    let pr = tc.child("tcPr");
+                    let fill = pr
+                        .and_then(|p| p.child("shd"))
+                        .and_then(|s| s.attr("fill"))
+                        .filter(|f| f.len() == 6 && f.chars().all(|c| c.is_ascii_hexdigit()) && !f.eq_ignore_ascii_case("ffffff"));
+                    let valign = pr.and_then(|p| p.child("vAlign")).and_then(|v| v.attr("val")).filter(|v| v == "center" || v == "bottom");
+                    CellInfo { span, rows, fill, valign }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Ô gộp của bảng: `w:gridSpan` (ngang), `w:vMerge` (dọc) → [số cột, số dòng].
+fn table_spans(tbl: &El) -> Vec<Vec<[u32; 2]>> {
+    let rows: Vec<&El> = tbl.elements().filter(|e| e.is("tr")).collect();
+    // (cột bắt đầu, số cột, kiểu gộp dọc: 0 không, 1 bắt đầu, 2 nối tiếp)
+    let grid: Vec<Vec<(usize, usize, u8)>> = rows
+        .iter()
+        .map(|tr| {
+            let mut col = tr
+                .child("trPr")
+                .and_then(|p| p.child("gridBefore"))
+                .and_then(|g| g.attr("val"))
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0);
+            tr.elements()
+                .filter(|e| e.is("tc"))
+                .map(|tc| {
+                    let pr = tc.child("tcPr");
+                    let span = pr.and_then(|p| p.child("gridSpan")).and_then(|g| g.attr("val")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).max(1);
+                    let vm = match pr.and_then(|p| p.child("vMerge")) {
+                        None => 0,
+                        Some(v) if v.attr("val").as_deref() == Some("restart") => 1,
+                        Some(_) => 2,
+                    };
+                    let c = (col, span, vm);
+                    col += span;
+                    c
+                })
+                .collect()
+        })
+        .collect();
+    grid.iter()
+        .enumerate()
+        .map(|(ri, row)| {
+            row.iter()
+                .map(|&(col, span, vm)| {
+                    let down = match vm {
+                        2 => 0,
+                        1 => 1 + grid[ri + 1..]
+                            .iter()
+                            .take_while(|r| r.iter().any(|&(c, _, v)| c == col && v == 2))
+                            .count() as u32,
+                        _ => 1,
+                    };
+                    [span as u32, down]
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn table_cols(tbl: &El) -> Vec<f32> {
@@ -581,7 +702,19 @@ fn preview(a: &Analysis) -> Vec<Block> {
     xml::use_prefix_of(root);
     let mut blocks: Vec<Block> = vec![];
     let mut cur_tbl: Option<Vec<usize>> = None;
+    // phần trang: (vị trí trong thân bài của đoạn mang dấu ngắt phần) — đổi thì mở trang mới
+    let body = root.child("body");
+    let mut cur_sect: Option<Option<usize>> = None;
     for (i, pr) in a.paras.iter().enumerate() {
+        if let (Some(body), Some(&bi)) = (body, pr.path.get(1)) {
+            let at = layout::sect_at(body, bi);
+            if cur_sect != Some(at) {
+                cur_sect = Some(at);
+                cur_tbl = None;
+                let (width, landscape, margins) = section_info(layout::sect_by(body, at));
+                blocks.push(Block::Section { width, landscape, margins });
+            }
+        }
         let p = text::get(root, &pr.path);
         let ppr = p.child("pPr");
         let pstyle = ppr.and_then(|x| x.child("pStyle")).and_then(|x| x.attr("val"));
@@ -619,7 +752,7 @@ fn preview(a: &Analysis) -> Vec<Block> {
                 if cur_tbl.as_ref() != Some(&tp.tbl) {
                     let el = text::get(root, &tp.tbl);
                     xml::use_prefix_of(root);
-                    blocks.push(Block::Table { rows: vec![], borders: table_borders(el, styles_root), cols: table_cols(el) });
+                    blocks.push(Block::Table { rows: vec![], borders: table_borders(el, styles_root), cols: table_cols(el), cells: table_cells(el) });
                     cur_tbl = Some(tp.tbl.clone());
                 }
                 if let Some(Block::Table { rows, .. }) = blocks.last_mut() {
@@ -926,9 +1059,9 @@ mod tests {
 
     const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-    /// Mẫu "Áp theo mẫu" (các thông số của mẫu mặc định).
+    /// Mẫu "Áp theo mẫu" (các thông số của mẫu mặc định) + bật số trang để thử phần chân trang.
     fn tpl() -> Profile {
-        Profile { mode: format::Mode::Template, ..Profile::default() }
+        Profile { mode: format::Mode::Template, page_numbers: true, ..Profile::default() }
     }
 
     fn make_docx(body: &str, styles: Option<&str>) -> Vec<u8> {
@@ -1045,7 +1178,7 @@ mod tests {
         assert!(has("Đổi font Arial → Times New Roman"), "{labels:?}");
         assert!(has("Cỡ chữ 12 → 13 (1 đoạn)"), "{labels:?}");
         assert!(has("Căn đều hai bên (1 đoạn)"), "{labels:?}");
-        assert!(has("Giãn dòng 1,5 → 1,3"), "{labels:?}");
+        assert!(has("Giãn dòng 1,5 → 1 "), "{labels:?}");
         assert!(has("Khoảng cách đoạn: trước 0 pt, sau 6 pt"), "{labels:?}");
         assert!(has("Thêm chân trang có số trang tự động"), "{labels:?}");
         assert!(has("Bỏ màu chữ (1 chỗ)"), "{labels:?}");
@@ -1057,16 +1190,16 @@ mod tests {
         assert!(doc.contains(r#"w:left="1701""#) && doc.contains(r#"w:right="1134""#) && doc.contains(r#"w:top="1134""#));
         assert!(!doc.contains("FF0000") && !doc.contains("w:highlight"));
         assert!(doc.contains(r#"<w:jc w:val="both"/>"#));
-        assert!(doc.contains(r#"<w:spacing w:line="312" w:lineRule="auto" w:after="120"/>"#), "{doc}");
+        assert!(doc.contains(r#"<w:spacing w:line="240" w:lineRule="auto" w:after="120"/>"#), "{doc}");
         // chân trang mới có số trang tự động, được gắn vào phần văn bản
         let ft = part(&out, "word/footer1.xml");
         assert!(ft.contains(" PAGE ") && ft.contains(r#"<w:jc w:val="center"/>"#), "{ft}");
         assert!(doc.contains(r#"<w:footerReference w:type="default" r:id="rIdVp1"/>"#), "{doc}");
         assert!(part(&out, "word/_rels/document.xml.rels").contains("footer1.xml"));
         assert!(part(&out, "[Content_Types].xml").contains("/word/footer1.xml"));
-        // tiêu đề giữ cỡ 16 và căn giữa; ô bảng giữ cỡ 10; font ký hiệu giữ nguyên
+        // tiêu đề giữ cỡ 16 và căn giữa; ô bảng thường cũng về 13; font ký hiệu giữ nguyên
         assert!(doc.contains(r#"<w:jc w:val="center"/>"#) && doc.contains(r#"<w:sz w:val="32"/>"#));
-        assert!(doc.contains(r#"<w:sz w:val="20"/>"#));
+        assert!(!doc.contains(r#"<w:sz w:val="20"/>"#), "{doc}");
         assert!(doc.contains(r#"w:ascii="Wingdings""#));
         assert!(doc.contains(r#"<w:sz w:val="26"/><w:szCs w:val="26"/>"#), "{doc}");
         assert!(!doc.contains("Arial"));
@@ -1130,11 +1263,9 @@ mod tests {
             "Quốc hiệu, tiêu ngữ",
             "Tên văn bản: căn giữa, in đậm, chữ hoa, cỡ 16",
             "Số văn bản, ngày ký: căn giữa",
-            "Tên các bên: in đậm, căn trái (2 bên)",
-            "Thông tin các bên: bỏ thụt lề lệch nhau (1 dòng)",
-            "Tiêu đề điều: in đậm, chữ hoa, căn trái (4 điều)",
-            "thành đoạn riêng (1 chỗ)",
-            "Bảng chữ ký",
+            "Tên các bên: căn đều hai bên, bỏ tô nền trắng trên chữ (2 bên)",
+            "Tiêu đề điều: căn trái, in đậm, chữ hoa, không nghiêng, trước / sau 6 pt, liền đoạn sau (4 điều)",
+            "Khối chữ ký: không tách sang trang sau",
             "Chân trang: thay chỗ \"Trang ???\"",
         ] {
             assert!(has(l), "thiếu \"{l}\" trong {labels:?}");
@@ -1160,37 +1291,35 @@ mod tests {
         let doc = part(&out, "word/document.xml");
         let before = view(&part(&src, "word/document.xml"), true);
         let after = view(&doc, true);
-        assert!(after.contains("|1.1 Bên B tư vấn hồ sơ.|1.2 Bên A cung cấp tài liệu.|"), "{after}");
-        assert!(after.contains("|Điều 2. PHÍ DỊCH VỤ|") || after.contains("|Điều 2. PHÍ DỊCH VỤ VÀ THANH TOÁN|"), "{after}");
+        // không tách / gộp đoạn: dòng ngắt (Shift+Enter) giữ nguyên
+        assert!(after.contains("|1.1 Bên B tư vấn hồ sơ.1.2 Bên A cung cấp tài liệu.|"), "{after}");
+        assert!(after.contains("|Điều 2. PHÍ DỊCH VỤ VÀ THANH TOÁN|"), "{after}");
         assert!(after.contains("|3.1 Bên A cung cấp hồ sơ đúng hạn.|3.2 Bên B bảo mật thông tin.|3.3 Hai bên cùng phối hợp.|"), "{after}");
-        assert!(after.contains("|BÊN A|Bên B|(Ký, ghi rõ họ tên)|Nguyễn Văn A|Ký tên: __________|Nguyễn Văn B|"), "{after}");
-        // từ chối mọi chỗ sửa → chữ y như gốc, chỉ khác chỗ tách đoạn / bỏ dòng trống trong ô chữ ký
-        let squash = |s: &str| s.replace('|', "");
-        assert_eq!(squash(&view(&doc, false)), squash(&before));
+        assert_eq!(doc.matches("<w:br/>").count(), part(&src, "word/document.xml").matches("<w:br/>").count());
+        // từ chối mọi chỗ sửa → chữ y như gốc
+        assert_eq!(view(&doc, false), before);
         // quốc hiệu, tên hợp đồng: căn giữa, đậm, chữ hoa hiển thị; cỡ tên hợp đồng 16
         let title = &doc[..doc.find("Hợp đồng dịch vụ").unwrap()];
         let title = &title[title.rfind("<w:p>").unwrap()..];
         assert!(title.contains(r#"<w:jc w:val="center"/>"#) && title.contains("<w:caps/>") && title.contains(r#"<w:sz w:val="32"/>"#), "{title}");
-        assert!(!doc.contains("w:ind w:left=\"576\"") && !doc.contains("1152"));
-        // bảng chữ ký: rộng bằng vùng chữ A4 (210 − 30 − 20 mm), hai cột bằng nhau, không tách dòng
-        assert!(doc.contains(r#"<w:tblW w:w="9071" w:type="dxa"/>"#), "{doc}");
-        assert!(doc.contains(r#"<w:gridCol w:w="4535"/><w:gridCol w:w="4536"/>"#));
-        assert!(doc.contains("<w:cantSplit/>") && doc.contains(r#"<w:tblLayout w:type="fixed"/>"#));
-        assert!(doc.contains(r#"w:before="1800""#));
+        // thụt lề vốn có giữ nguyên
+        assert!(doc.contains(r#"<w:ind w:left="576"/>"#) && doc.contains(r#"<w:ind w:right="1152"/>"#), "{doc}");
+        // bảng chữ ký: thiết kế (độ rộng cột) giữ nguyên, không tách sang trang sau, không chèn khoảng trống
+        assert!(doc.contains(r#"<w:gridCol w:w="1872"/><w:gridCol w:w="6912"/>"#) && doc.contains(r#"<w:tblW w:w="0" w:type="auto"/>"#), "{doc}");
+        assert!(doc.contains("<w:cantSplit/>") && !doc.contains(r#"w:before="1800""#) && !doc.contains("tblLayout"));
         // chân trang: số trang tự động, căn giữa, chữ còn lại giữ nguyên
         let ft = part(&out, "word/footer1.xml");
         assert!(ft.contains(" PAGE ") && ft.contains(r#"<w:jc w:val="center"/>"#) && ft.contains(" | TÀI LIỆU MẪU") && !ft.contains("???"), "{ft}");
         assert!(ft.contains(">Trang </w:t>"), "{ft}");
         // bản xem trước hiện chữ hoa
         let rep = report(&a, "x".into(), "x.docx".into(), None, &tpl());
-        let Block::P(first) = &rep.blocks[0] else { panic!() };
+        let Some(Block::P(first)) = rep.blocks.iter().find(|b| matches!(b, Block::P(_))) else { panic!() };
         assert!(first.runs[0].c);
-        // tắt nhận dạng bố cục → không tách đoạn, không báo lỗi đánh số
+        // tắt nhận dạng bố cục → không báo lỗi đánh số; số đoạn luôn như gốc
         let off = Profile { contract_layout: false, page_numbers: false, ..tpl() };
         let b = analyze_pkg(Package::load(Arc::new(src.clone())).unwrap(), &off);
         assert!(b.issues.iter().all(|i| i.kind != "num"));
-        // 1 chỗ tách ở Điều 1 + 2 đoạn mới trong ô chữ ký (mỗi ô: dòng ghi chú + họ tên)
-        assert_eq!(a.paras.len(), b.paras.len() + 3);
+        assert_eq!(a.paras.len(), b.paras.len());
     }
 
     /// File "HDKT EV-Info": bảng chữ ký ẩn viền, đã cân hai cột, có dòng trống làm chỗ ký → giữ nguyên thiết kế;
@@ -1226,6 +1355,184 @@ mod tests {
         assert!(rep.notes.iter().any(|n| n.contains("xoay ngang")));
     }
 
+    /// Chữ to lên 13 pt: cột nhãn bảng thông tin nới cho vừa "Tài khoản số"; "Ngân hàng\t\t:" thẳng cột với các dòng 1 Tab.
+    #[test]
+    fn label_columns_fit_new_size() {
+        let cell = |w: u32, span: u32, t: &str| {
+            let gs = if span > 1 { format!(r#"<w:gridSpan w:val="{span}"/>"#) } else { String::new() };
+            format!(r#"<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/>{gs}</w:tcPr><w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">{t}</w:t></w:r></w:p></w:tc>"#)
+        };
+        let row = |c: &str| format!("<w:tr>{c}</w:tr>");
+        let line = |t: &str| {
+            let t = t.replace('\t', r#"</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:tab/></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">"#);
+            format!(r#"<w:p><w:pPr><w:ind w:left="360"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">{t}</w:t></w:r></w:p>"#)
+        };
+        let body = [
+            r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>BÊN BÁN (BÊN B): CÔNG TY CỔ PHẦN EV GROUP</w:t></w:r></w:p>"#.to_string(),
+            format!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="9011" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1508"/><w:gridCol w:w="4184"/><w:gridCol w:w="3319"/></w:tblGrid>{}{}{}{}</w:tbl>"#,
+                row(&format!("{}{}", cell(1508, 1, "Địa chỉ"), cell(7503, 2, ": BT28 La Casa"))),
+                row(&format!("{}{}", cell(1508, 1, "Tài khoản số"), cell(7503, 2, ": 058 112 168 8886"))),
+                row(&format!("{}{}{}", cell(1508, 1, "Đại diện"), cell(4184, 1, ": Ông Nguyễn Minh Dũng"), cell(3319, 1, "Chức vụ: Phó Giám đốc"))),
+                row(&cell(9011, 3, "(Theo Giấy ủy quyền số 1910-2026/UQ-EVG)")),
+            ),
+            r#"<w:p><w:r><w:t>Bên A chuyển khoản theo thông tin như sau:</w:t></w:r></w:p>"#.to_string(),
+            line("Tên tài khoản\t: CÔNG TY CỔ PHẦN EV GROUP"),
+            line("Số tài khoản\t: 058 112 168 8886"),
+            line("Ngân hàng\t\t: Ngân hàng TMCP Quân đội – CN Thăng Long – Hà Nội"),
+            r#"<w:p><w:r><w:t>ĐIỀU 1: HÀNG HÓA</w:t></w:r></w:p>"#.to_string(),
+        ]
+        .concat();
+        let src = make_docx(&body, None);
+        let out = tmp("labels").join("out.docx");
+        let res = save_impl(Arc::new(src.clone()), None, &out, &Profile::default(), &[]).unwrap();
+        let _ = res;
+        let out = std::fs::read(&out).unwrap();
+        let doc = part(&out, "word/document.xml");
+        assert_eq!(view(&doc, true), view(&part(&src, "word/document.xml"), true), "chữ giữ nguyên");
+        // cột nhãn rộng ra, cột kế hẹp lại đúng bằng ấy, tổng giữ nguyên; ô gộp cả dòng không đổi
+        let grid: Vec<i64> = doc
+            .split(r#"<w:gridCol w:w=""#)
+            .skip(1)
+            .map(|s| s[..s.find('"').unwrap()].parse().unwrap())
+            .collect();
+        assert!(grid[0] > 1508, "{grid:?}");
+        assert_eq!(grid.iter().sum::<i64>(), 9011);
+        assert_eq!(grid[2], 3319);
+        assert!(doc.contains(&format!(r#"<w:tcW w:w="{}" w:type="dxa"/>"#, grid[0])));
+        assert!(doc.contains(&format!(r#"<w:tcW w:w="{}" w:type="dxa"/>"#, 7503 - (grid[0] - 1508))));
+        assert!(doc.contains(r#"<w:tcW w:w="9011" w:type="dxa"/>"#));
+        // dấu ':' thẳng cột: dòng 2 Tab có 2 điểm dừng, điểm cuối trùng điểm dừng của dòng 1 Tab
+        let tabs: Vec<&str> = doc.split("<w:tabs>").skip(1).map(|s| &s[..s.find("</w:tabs>").unwrap()]).collect();
+        assert_eq!(tabs.len(), 3, "{tabs:?}");
+        let pos = |s: &str| -> Vec<i64> { s.split(r#"w:pos=""#).skip(1).map(|x| x[..x.find('"').unwrap()].parse().unwrap()).collect() };
+        assert_eq!(pos(tabs[0]).len(), 1);
+        assert_eq!(pos(tabs[2]).len(), 2);
+        assert_eq!(pos(tabs[0])[0], *pos(tabs[2]).last().unwrap());
+        assert_eq!(pos(tabs[0]), pos(tabs[1]));
+        validate(&out).unwrap();
+    }
+
+    /// Quy chuẩn trình bày hợp đồng (mặc định "Áp theo mẫu"), dựng theo file "HDKT EV-Info": chữ, số đoạn, bảng, đầu
+    /// trang giữ nguyên; tiêu ngữ + dòng gạch; tên bên căn đều, bỏ nền trắng; bảng thông tin về 13 pt, dòng đơn;
+    /// khối chữ ký 0/0, liền nhau; bảng phụ lục (trang ngang) giữ nguyên cỡ chữ, giãn dòng.
+    #[test]
+    fn contract_standard_spec() {
+        // (ppr: thẻ đứng sau spacing theo thứ tự schema — ind, jc)
+        let p = |ppr: &str, rpr: &str, t: &str| format!(r#"<w:p><w:pPr><w:spacing w:line="276" w:lineRule="auto"/>{ppr}</w:pPr><w:r><w:rPr>{rpr}</w:rPr><w:t xml:space="preserve">{t}</w:t></w:r></w:p>"#);
+        let tc = |t: &str| format!(r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{}</w:tc>"#, p("", r#"<w:sz w:val="24"/>"#, t));
+        let sign = |t: &str| format!(r#"<w:tc><w:tcPr><w:tcW w:w="4484" w:type="dxa"/></w:tcPr>{}<w:p/><w:p/></w:tc>"#, p(r#"<w:jc w:val="center"/>"#, "<w:b/><w:i/>", t));
+        let body = [
+            p(r#"<w:jc w:val="center"/>"#, "<w:b/>", "CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM"),
+            p(r#"<w:jc w:val="center"/>"#, "<w:b/>", "Độc lập -Tự do - Hạnh phúc"),
+            p(r#"<w:jc w:val="center"/>"#, "<w:b/>", "---------------------"),
+            r#"<w:p><w:pPr><w:rPr><w:sz w:val="16"/></w:rPr></w:pPr></w:p>"#.to_string(),
+            p(r#"<w:jc w:val="center"/>"#, r#"<w:b/><w:sz w:val="36"/>"#, "HỢP ĐỒNG KINH TẾ"),
+            p(r#"<w:jc w:val="center"/>"#, "<w:b/>", "Số: 2026-2210/HĐKT"),
+            p(r#"<w:jc w:val="both"/>"#, "", "Căn cứ vào nhu cầu và khả năng của các bên."),
+            p(r#"<w:ind w:right="-522"/>"#, r#"<w:b/><w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>"#, "BÊN MUA (BÊN A): CÔNG TY TNHH INFONOVA"),
+            format!(r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#, tc("Địa chỉ"), tc(": Số 7, Đông Anh, Hà Nội")),
+            p(r#"<w:jc w:val="both"/>"#, "<w:b/>", "ĐIỀU 1: HÀNG HÓA, SỐ LƯỢNG, GIÁ"),
+            p(r#"<w:jc w:val="both"/><w:ind w:firstLine="720"/>"#, "", "Bên B đồng ý cung cấp cho Bên A hàng hóa theo phụ lục đính kèm."),
+            p(r#"<w:jc w:val="both"/>"#, "", "Hợp đồng này được lập thành 04 (bốn) bộ, có giá trị pháp lý như nhau."),
+            format!(r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="4484"/><w:gridCol w:w="4485"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#, sign("ĐẠI DIỆN BÊN A"), sign("ĐẠI DIỆN BÊN B")),
+            r#"<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rId5"/><w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="1021" w:right="1021" w:bottom="1021" w:left="1304" w:header="374" w:footer="215" w:gutter="0"/></w:sectPr></w:pPr></w:p>"#.to_string(),
+            p(r#"<w:jc w:val="center"/>"#, "<w:b/>", "PHỤ LỤC: BẢNG GIÁ HỢP ĐỒNG"),
+            format!(r#"<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#, tc("Loa âm trần 30W"), tc("4.247.000")),
+            r#"<w:sectPr><w:pgSz w:w="16840" w:h="11907" w:orient="landscape"/><w:pgMar w:top="1304" w:right="1021" w:bottom="1021" w:left="1021" w:header="374" w:footer="215" w:gutter="0"/></w:sectPr>"#.to_string(),
+        ]
+        .concat();
+        let header = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="{W}"><w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>EV GROUP</w:t></w:r></w:p></w:hdr>"#);
+        let numbering = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/></w:rPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:lvlText w:val=""/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr></w:lvl></w:abstractNum></w:numbering>"#);
+        let st = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsiaTheme="minorEastAsia" w:cs="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Balloon"><w:name w:val="Balloon Text"/><w:rPr><w:rFonts w:ascii="Tahoma" w:hAnsi="Tahoma"/></w:rPr></w:style>"#;
+        let src = make_docx_with(&body, Some(st), &[("word/header1.xml", &header, "header"), ("word/numbering.xml", &numbering, "numbering")]);
+        let prof = Profile::default();
+        assert_eq!(prof.mode, format::Mode::Template);
+        let out = tmp("spec").join("out.docx");
+        save_impl(Arc::new(src.clone()), None, &out, &prof, &[]).unwrap();
+        let out = std::fs::read(&out).unwrap();
+        let doc = part(&out, "word/document.xml");
+        let src_doc = part(&src, "word/document.xml");
+        let para = |t: &str| {
+            let i = doc.find(t).unwrap_or_else(|| panic!("thiếu {t}"));
+            let a = doc[..i].rfind("<w:p>").unwrap();
+            doc[a..i].to_string()
+        };
+        // chữ, số đoạn, số bảng, đầu trang, đánh số giữ nguyên
+        assert_eq!(view(&doc, true), view(&src_doc, true));
+        assert_eq!(doc.matches("<w:p>").count() + doc.matches("<w:p/>").count(), src_doc.matches("<w:p>").count() + src_doc.matches("<w:p/>").count());
+        assert_eq!(part(&out, "word/header1.xml"), header);
+        // lề trang dọc 2/2/3/2 cm, khoảng cách đầu / chân trang giữ; trang ngang giữ nguyên
+        assert!(doc.contains(r#"<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701" w:header="374" w:footer="215""#), "{doc}");
+        assert!(doc.contains(r#"<w:pgMar w:top="1304" w:right="1021" w:bottom="1021" w:left="1021""#));
+        // font: kiểu chữ, ký hiệu đầu dòng (trừ font ký hiệu), mọi bộ ký tự
+        let st_out = part(&out, "word/styles.xml");
+        assert!(!st_out.contains("Tahoma") && !st_out.contains("Theme=") && st_out.contains(r#"w:eastAsia="Times New Roman""#), "{st_out}");
+        let nb = part(&out, "word/numbering.xml");
+        assert!(!nb.contains("Courier New") && nb.contains("Wingdings"), "{nb}");
+        // tiêu ngữ: sau 0; dòng gạch dưới: sau 12 pt; quốc hiệu chữ hoa
+        assert!(para("Độc lập").contains(r#"w:before="0" w:after="0""#), "{}", para("Độc lập"));
+        assert!(para("-----").contains(r#"w:before="0" w:after="240""#), "{}", para("-----"));
+        assert!(para("CỘNG HOÀ").contains("<w:caps/>"));
+        // tên hợp đồng 16 pt, đậm, trước 12 sau 6, liền đoạn sau; số: sau 6
+        let t = para("HỢP ĐỒNG KINH TẾ");
+        assert!(t.contains("<w:keepNext/>") && t.contains(r#"w:before="240" w:after="120""#) && t.contains(r#"<w:sz w:val="32"/>"#), "{t}");
+        assert!(para("Số: 2026").contains(r#"w:before="0" w:after="120""#));
+        // tên bên: căn đều, bỏ nền trắng, giữ thụt lề
+        let b = para("BÊN MUA");
+        assert!(b.contains(r#"<w:jc w:val="both"/>"#) && !b.contains("w:shd") && b.contains(r#"<w:ind w:right="-522"/>"#), "{b}");
+        // bảng thông tin: 13 pt, dòng đơn
+        let info = para(": Số 7");
+        assert!(info.contains(r#"<w:sz w:val="26"/>"#) && info.contains(r#"w:line="240""#), "{info}");
+        // điều: căn trái, đậm, hoa, không nghiêng, trước / sau 6, liền đoạn sau; nội dung: sau 6, giữ thụt dòng đầu
+        let d = para("ĐIỀU 1");
+        assert!(d.contains(r#"<w:jc w:val="left"/>"#) && d.contains("<w:keepNext/>") && d.contains(r#"w:before="120" w:after="120""#) && d.contains("<w:caps/>"), "{d}");
+        let c = para("Bên B đồng ý");
+        assert!(c.contains(r#"w:after="120""#) && c.contains(r#"<w:ind w:firstLine="720"/>"#) && c.contains(r#"<w:sz w:val="26"/>"#), "{c}");
+        // đoạn "lập thành … bộ" liền khối chữ ký; "ĐẠI DIỆN": 0/0, hoa, không nghiêng, liền đoạn sau
+        assert!(para("Hợp đồng này được lập").contains("<w:keepNext/>"));
+        let s = para("ĐẠI DIỆN BÊN A");
+        assert!(s.contains(r#"w:before="0" w:after="0""#) && s.contains("<w:keepNext/>") && s.contains(r#"<w:i w:val="0"/>"#) && s.contains("<w:caps/>"), "{s}");
+        assert!(doc.contains(r#"<w:gridCol w:w="4484"/><w:gridCol w:w="4485"/>"#) && doc.contains("<w:cantSplit/>"));
+        // phụ lục: tiêu đề 13 pt; bảng giữ nguyên cỡ 12, giãn dòng gốc
+        assert!(para("PHỤ LỤC").contains(r#"<w:sz w:val="26"/>"#));
+        let ap = para("Loa âm trần");
+        assert!(ap.contains(r#"<w:sz w:val="24"/>"#) && ap.contains(r#"w:line="276""#), "{ap}");
+        // bản xem trước: 2 phần trang (dọc lề mới 20/20/20/30 mm, ngang giữ lề cũ)
+        let a2 = analyze_pkg(Package::load(Arc::new(src.clone())).unwrap(), &prof);
+        let rep = report(&a2, "x".into(), "x.docx".into(), None, &prof);
+        let secs: Vec<(bool, i32)> = rep.blocks.iter().filter_map(|b| if let Block::Section { landscape, margins, .. } = b { Some((*landscape, margins[3].round() as i32)) } else { None }).collect();
+        assert_eq!(secs, vec![(false, 30), (true, 18)]);
+        // đoạn trống 8 pt dưới tiêu ngữ: không thêm khoảng cách
+        assert!(doc.contains(r#"<w:p><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:rPr><w:sz w:val="26"/></w:rPr></w:pPr></w:p>"#) || !doc.contains(r#"<w:sz w:val="16"/>"#), "{doc}");
+    }
+
+    /// Bản xem trước: ô gộp ngang (bảng thông tin các bên: nhãn | ô nội dung gộp 2 cột; dòng ủy quyền gộp 3 cột)
+    /// và gộp dọc.
+    #[test]
+    fn preview_merged_cells() {
+        let tc = |pr: &str, t: &str| format!(r#"<w:tc><w:tcPr>{pr}</w:tcPr>{}</w:tc>"#, format!("<w:p>{}</w:p>", r(t)));
+        let body = format!(
+            r#"<w:tbl><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="4000"/><w:gridCol w:w="3500"/></w:tblGrid><w:tr>{}{}</w:tr><w:tr>{}{}{}</w:tr><w:tr>{}</w:tr><w:tr>{}{}{}</w:tr><w:tr>{}{}{}</w:tr></w:tbl>"#,
+            tc(r#"<w:tcBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="nil"/></w:tcBorders><w:shd w:val="clear" w:color="000000" w:fill="E2EFDA"/><w:vAlign w:val="center"/>"#, "Địa chỉ"),
+            tc(r#"<w:gridSpan w:val="2"/><w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>"#, ": Số 7, Hà Nội"),
+            tc("", "Đại diện"), tc("", ": Ông A"), tc("", "Chức vụ: Giám đốc"),
+            tc(r#"<w:gridSpan w:val="3"/>"#, "(Theo Giấy ủy quyền số 1910)"),
+            tc(r#"<w:vMerge w:val="restart"/>"#, "Gộp dọc"), tc("", "x"), tc("", "y"),
+            tc("<w:vMerge/>", ""), tc("", "z"), tc("", "w"),
+        );
+        let a = analyze(&make_docx(&body, None));
+        let rep = report(&a, "x".into(), "x.docx".into(), None, &tpl());
+        let Some(Block::Table { cells, .. }) = rep.blocks.iter().find(|b| matches!(b, Block::Table { .. })) else { panic!() };
+        // viền kẻ trên từng ô → bảng có viền; nền xanh, canh giữa dọc; nền trắng = không tô
+        let Some(Block::Table { borders, .. }) = rep.blocks.iter().find(|b| matches!(b, Block::Table { .. })) else { panic!() };
+        assert!(*borders);
+        assert_eq!(cells[0][0], CellInfo { span: 1, rows: 1, fill: Some("E2EFDA".into()), valign: Some("center".into()) });
+        assert_eq!(cells[0][1].fill, None);
+        let spans: Vec<Vec<[u32; 2]>> = cells.iter().map(|r| r.iter().map(|c| [c.span, c.rows]).collect()).collect();
+        assert_eq!(spans, vec![vec![[1, 1], [2, 1]], vec![[1, 1], [1, 1], [1, 1]], vec![[3, 1]], vec![[1, 2], [1, 1], [1, 1]], vec![[1, 0], [1, 1], [1, 1]]]);
+    }
+
     /// "Giữ kiểu": văn bản gần chuẩn → lề, giãn dòng, cỡ chữ, font Đông Á, style giữ nguyên;
     /// chỉ sửa chỗ lệch (một đoạn Arial, một đoạn 12,5pt, tiêu đề chưa căn giữa).
     #[test]
@@ -1238,8 +1545,7 @@ mod tests {
             long
         );
         let src = make_docx(&body, Some(st));
-        let p = Profile::default();
-        assert_eq!(p.mode, format::Mode::Conform);
+        let p = Profile { mode: format::Mode::Conform, ..Profile::default() };
         let out = tmp("conform").join("out.docx");
         save_impl(Arc::new(src.clone()), None, &out, &p, &[]).unwrap();
         let out = std::fs::read(&out).unwrap();
@@ -1342,7 +1648,7 @@ mod tests {
         let a = analyze(&src);
         let rep = report(&a, "x".into(), "x.docx".into(), None, &tpl());
         assert_eq!(rep.issues.len(), 1, "{:?}", rep.issues);
-        let Block::P(p) = &rep.blocks[0] else { panic!() };
+        let Some(Block::P(p)) = rep.blocks.iter().find(|b| matches!(b, Block::P(_))) else { panic!() };
         let full: String = p.runs.iter().map(|r| r.t.as_str()).collect();
         let u: Vec<u16> = full.encode_utf16().collect();
         let i = &rep.issues[0];

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type Page = "home" | "pdf" | "review" | "settings";
+export type Page = "home" | "pdf" | "review" | "appendix" | "settings";
 
 interface Nav {
   page: Page;

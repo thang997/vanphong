@@ -5515,6 +5515,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "underskrift",
+ "unicode-normalization",
  "windows-sys 0.59.0",
  "x509-cert",
  "zip 2.6.1",

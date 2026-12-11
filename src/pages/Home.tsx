@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
-import { FileCheck2, FileText, FolderOpen, Trash2, Upload } from "lucide-react";
-import { openDropped, openFile, pickFiles } from "../store/nav";
+import { FileCheck2, FilePlus2, FileText, FolderOpen, Trash2, Upload } from "lucide-react";
+import { openDropped, openFile, pickFiles, useNav } from "../store/nav";
 import { clearRecent, removeRecent, useRecent } from "../store/recent";
 import { useT, type TKey } from "../store/lang";
 import { RecentList } from "../ui/RecentList";
@@ -42,6 +42,12 @@ export function Home() {
             <h3>{tr("home.wordTitle")}</h3>
             <p className="muted">{tr("home.wordDesc")}</p>
             <button className="primary" onClick={() => void pickFiles(["docx"])}><FolderOpen />{tr("home.pickWord")}</button>
+          </div>
+          <div className="task-card">
+            <div className="task-ic appx"><FilePlus2 /></div>
+            <h3>{tr("home.appxTitle")}</h3>
+            <p className="muted">{tr("home.appxDesc")}</p>
+            <button className="primary" onClick={() => useNav.getState().go("appendix")}><FilePlus2 />{tr("home.appxOpen")}</button>
           </div>
         </div>
 

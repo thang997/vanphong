@@ -29,8 +29,10 @@ const PROFILE_KEY = "vanphong.review.profile";
 
 function loadProfile(): Profile {
   try {
-    const p = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "null");
-    return p ? { ...DEFAULT_PROFILE, ...p } : DEFAULT_PROFILE;
+    const p = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "null") as Partial<Profile> | null;
+    // mẫu mặc định lưu từ bản cũ → dùng thông số mặc định mới; mẫu riêng của người dùng giữ nguyên
+    if (!p || (p.name === DEFAULT_PROFILE.name && p.rev !== DEFAULT_PROFILE.rev)) return DEFAULT_PROFILE;
+    return { ...DEFAULT_PROFILE, ...p };
   } catch {
     return DEFAULT_PROFILE;
   }

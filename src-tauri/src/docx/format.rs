@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     /// Giữ kiểu của chính văn bản (font, cỡ chữ, giãn dòng, khoảng cách, lề phổ biến nhất); chỉ kéo chỗ lệch về đó.
-    #[default]
     Conform,
-    /// Áp toàn bộ theo các thông số của mẫu.
+    /// Áp toàn bộ theo các thông số của mẫu (quy chuẩn trình bày hợp đồng).
+    #[default]
     Template,
 }
 
@@ -56,7 +56,7 @@ impl Default for Profile {
     fn default() -> Self {
         Profile {
             name: "Hợp đồng chung".into(),
-            mode: Mode::Conform,
+            mode: Mode::Template,
             paper_a4: true,
             font: "Times New Roman".into(),
             size: 13.0,
@@ -65,7 +65,7 @@ impl Default for Profile {
             margin_left: 30.0,
             margin_right: 20.0,
             justify: true,
-            line_spacing: 1.3,
+            line_spacing: 1.0,
             remove_colors: true,
             remove_highlight: true,
             unify_fonts: true,
@@ -74,7 +74,7 @@ impl Default for Profile {
             space_after: 6.0,
             title_size: 16.0,
             contract_layout: true,
-            page_numbers: true,
+            page_numbers: false,
         }
     }
 }
@@ -311,9 +311,12 @@ pub struct Tally {
     /// Bảng thường (không tính bảng chữ ký).
     pub tables: usize,
     para_spacing: usize,
-    splits: usize,
     roles: BTreeMap<u8, usize>,
     sign_tables: usize,
+    /// Bảng thông tin đã nới cột nhãn.
+    label_tables: usize,
+    /// Dòng "nhãn\t: giá trị" đã đặt điểm dừng Tab.
+    label_tabs: usize,
     /// Số phần trang ngang giữ nguyên lề.
     pub kept_landscape: usize,
     /// Chân trang: nhãn thay đổi số trang (do `docx.rs` điền).
@@ -322,7 +325,7 @@ pub struct Tally {
 
 fn role_key(r: Role) -> u8 {
     match r {
-        Role::Motto | Role::Slogan => 0,
+        Role::Motto | Role::Slogan | Role::SloganRuled => 0,
         Role::Title => 1,
         Role::DocNo => 2,
         Role::Party => 3,
@@ -397,12 +400,6 @@ impl Tally {
                 count: self.para_spacing,
             });
         }
-        if self.splits > 0 {
-            v.push(Change {
-                label: format!("Tách mục đánh số đang nằm chung đoạn (xuống dòng bằng Shift+Enter) thành đoạn riêng ({} chỗ)", self.splits),
-                count: self.splits,
-            });
-        }
         let conform = p.mode == Mode::Conform;
         for (k, n) in &self.roles {
             let label = match k {
@@ -410,21 +407,32 @@ impl Tally {
                 2 if conform => format!("Số văn bản, ngày ký: căn giữa ({n} dòng)"),
                 5 if conform => format!("Tiêu đề điều: in đậm ({n} điều)"),
                 3 | 4 if conform => continue,
-                0 => "Quốc hiệu, tiêu ngữ: căn giữa, in đậm".to_string(),
-                1 if p.title_size > 0.0 => format!("Tên văn bản: căn giữa, in đậm, chữ hoa, cỡ {}", num(p.title_size as f64)),
-                1 => "Tên văn bản: căn giữa, in đậm, chữ hoa".to_string(),
+                0 => "Quốc hiệu, tiêu ngữ: căn giữa, in đậm, quốc hiệu chữ hoa; trước 0, sau tiêu ngữ 12 pt".to_string(),
+                1 if p.title_size > 0.0 => format!("Tên văn bản: căn giữa, in đậm, chữ hoa, cỡ {}; trước 12 pt, sau 6 pt", num(p.title_size as f64)),
+                1 => "Tên văn bản: căn giữa, in đậm, chữ hoa; trước 12 pt, sau 6 pt".to_string(),
                 2 => "Số văn bản, ngày ký: căn giữa".to_string(),
-                3 => format!("Tên các bên: in đậm, căn trái ({n} bên)"),
-                4 => format!("Thông tin các bên: bỏ thụt lề lệch nhau ({n} dòng)"),
-                5 => format!("Tiêu đề điều: in đậm, chữ hoa, căn trái ({n} điều)"),
+                3 => format!("Tên các bên: căn đều hai bên, bỏ tô nền trắng trên chữ ({n} bên)"),
+                5 => format!("Tiêu đề điều: căn trái, in đậm, chữ hoa, không nghiêng, trước / sau 6 pt, liền đoạn sau ({n} điều)"),
                 _ => continue,
             };
             v.push(Change { label, count: *n });
         }
         if self.sign_tables > 0 {
             v.push(Change {
-                label: "Bảng chữ ký: hai cột bằng nhau, căn giữa, chừa chỗ ký, không tách sang trang sau".into(),
+                label: "Khối chữ ký: không tách sang trang sau, đi liền với đoạn ngay trước".into(),
                 count: self.sign_tables,
+            });
+        }
+        if self.label_tables > 0 {
+            v.push(Change {
+                label: format!("Bảng thông tin các bên: nới cột nhãn cho vừa chữ, dấu hai chấm hai bên thẳng hàng ({} bảng)", self.label_tables),
+                count: self.label_tables,
+            });
+        }
+        if self.label_tabs > 0 {
+            v.push(Change {
+                label: format!("Dòng \"nhãn : nội dung\": dấu hai chấm thẳng cột, không bị đẩy xuống dòng ({} dòng)", self.label_tabs),
+                count: self.label_tabs,
             });
         }
         if let Some(f) = &self.footer {
@@ -438,7 +446,7 @@ impl Tally {
         }
         if self.other_fonts > 0 {
             v.push(Change {
-                label: format!("Đổi font ở đầu trang, chân trang, chú thích, đánh số ({} chỗ)", self.other_fonts),
+                label: format!("Đổi font ở ký hiệu đầu dòng, đánh số, chú thích ({} chỗ)", self.other_fonts),
                 count: self.other_fonts,
             });
         }
@@ -607,7 +615,7 @@ pub fn apply(parts: Parts, theme: (String, String), p: &Profile) -> (Vec<Change>
 /// tên văn bản, tiêu đề điều chưa đậm. Trả về true nếu có đổi thấy được.
 fn conform_role(para: &mut El, role: Role, st: &Styles, pstyle: Option<&str>, jc: &str) -> bool {
     let (center, bold) = match role {
-        Role::Motto | Role::Slogan | Role::Title => (true, true),
+        Role::Motto | Role::Slogan | Role::SloganRuled | Role::Title => (true, true),
         Role::DocNo => (true, false),
         Role::Article => (false, true),
         Role::Party => (false, false),
@@ -716,16 +724,10 @@ fn derive(doc: &El, st: &Styles, p: &Profile) -> Profile {
 
 fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
     sections(doc, p, t);
-    if p.contract_layout {
-        if let Some(body) = doc.child_mut("body") {
-            t.splits = layout::split_breaks(body);
-            // giữ kiểu văn bản: không dàn lại ô chữ ký
-            if p.mode == Mode::Template {
-                layout::split_sign_cells(body);
-            }
-        }
-    }
     let paras = text::paragraphs(doc);
+    // bảng phụ lục: giữ nguyên cỡ chữ và định dạng (chỉ thống nhất font)
+    let appendix = if p.contract_layout { layout::appendix_tables(doc) } else { vec![] };
+    let template = p.mode == Mode::Template;
     let roles = if p.contract_layout { layout::roles(doc, &paras) } else { vec![Role::Body; paras.len()] };
     let target_sz = (p.size * 2.0).round() as u32;
     let target_line = (p.line_spacing as f64 * 240.0).round() as i64;
@@ -734,7 +736,8 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
     let mut tables = BTreeSet::new();
     for (k, pr) in paras.iter().enumerate() {
         let role = roles[k];
-        let sign = matches!(role, Role::SignHead | Role::Sign | Role::SignName);
+        let sign = matches!(role, Role::SignHead | Role::Sign);
+        let in_appendix = pr.tbl.as_ref().map(|tb| appendix.contains(&tb.tbl)).unwrap_or(false);
         let plain = matches!(role, Role::Body | Role::PartyInfo);
         if let Some(tb) = &pr.tbl {
             if !sign {
@@ -745,7 +748,13 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         let ppr = para.child("pPr");
         let pstyle = ppr.and_then(|x| x.child("pStyle")).and_then(|x| x.attr("val"));
         let pprops = st.para_props(pstyle.as_deref(), ppr);
-        let heading = pprops.outline || st.is_heading(pstyle.as_deref());
+        // hợp đồng (áp theo mẫu): vai trò từng dòng đã nhận ra riêng; nhiều file gắn "mức đề mục" cho cả đoạn thường
+        // → chỉ coi là đề mục khi dùng kiểu Heading
+        let heading = if template && p.contract_layout {
+            st.is_heading(pstyle.as_deref())
+        } else {
+            pprops.outline || st.is_heading(pstyle.as_deref())
+        };
         let jc = norm_jc(pprops.jc.as_deref());
 
         // đọc trước: có chữ không, toàn chữ đậm và ngắn (tiêu đề)?
@@ -768,6 +777,22 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         };
         let title = heading || jc == "center" || jc == "right" || (all_bold && len <= 150);
         let body = !pr.in_tbl;
+        if in_appendix {
+            if p.unify_fonts {
+                for_runs(para, &mut |r: &mut El| {
+                    if !r.child("rPr").map(direct_symbol).unwrap_or(false) {
+                        if let Some(f) = r.child_mut("rPr").and_then(|x| x.child_mut("rFonts")) {
+                            set_fonts(f, &p.font);
+                        }
+                    }
+                });
+            }
+            continue;
+        }
+        // áp theo mẫu hợp đồng: cỡ chữ, giãn dòng áp cả cho bảng (thông tin các bên, chữ ký) và dòng đặc biệt —
+        // trừ tên văn bản (cỡ riêng) và đề mục kiểu Heading ở thân bài
+        let contract = template && p.contract_layout;
+        let in_scope = body || contract;
 
         // căn đều
         if p.justify && body && plain && !heading && texty && jc == "left" {
@@ -776,7 +801,7 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
             t.justify += 1;
         }
         // giãn dòng
-        if p.line_spacing > 0.0 && body {
+        if p.line_spacing > 0.0 && in_scope {
             let (line, rule) = pprops.line.clone().unwrap_or((240, "auto".into()));
             if !(rule == "auto" && line == target_line) {
                 let ppr = ensure_first(para, "pPr");
@@ -807,7 +832,8 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         // từng run
         let mut old_fonts = BTreeSet::new();
         let mut old_sizes = BTreeSet::new();
-        let resize = p.normalize_size && body && !title;
+        let resize = p.normalize_size
+            && if contract { role != Role::Title && !(heading && !pr.in_tbl) } else { body && !title };
         let conform = p.mode == Mode::Conform;
         for_runs(para, &mut |r: &mut El| {
             let eff = st.run_props(pstyle.as_deref(), r.child("rPr"));
@@ -862,6 +888,11 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
             }
             strip_color(mark, p, t, false);
         }
+        // hợp đồng: tiêu đề nhỏ / dòng dẫn kết thúc bằng ":" ("Phương thức thanh toán:", "1. Trách nhiệm của Bên A:")
+        // đi liền với đoạn sau, không nằm trơ ở cuối trang
+        if contract && body && role == Role::Body && texty && len <= 120 && layout::plain(para).trim_end().ends_with(':') {
+            ensure_first(para, "pPr").ensure_child("keepNext", PPR_ORDER);
+        }
         // vai trò trong bố cục hợp đồng
         let changed = if p.mode == Mode::Conform {
             conform_role(para, role, st, pstyle.as_deref(), jc)
@@ -873,6 +904,13 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         }
     }
     t.tables = tables.len();
+    // áp theo mẫu: chữ to lên → nhãn của bảng thông tin / dòng "Ngân hàng\t\t:" không còn vừa chỗ cũ
+    if template && p.contract_layout && p.normalize_size {
+        t.label_tables = layout::fit_label_tables(doc, target_sz, &appendix);
+        if let Some(body) = doc.child_mut("body") {
+            t.label_tabs = layout::align_label_tabs(body, target_sz);
+        }
+    }
     if p.contract_layout {
         if let Some(body) = doc.child_mut("body") {
             t.sign_tables = layout::sign_tables(body);

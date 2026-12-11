@@ -91,7 +91,6 @@ export function Paper({ blocks, issues, decisions, sel, profile, onPick }: Props
     return m;
   }, [issues]);
   const selPara = issues.find((x) => x.id === sel)?.para;
-  const pct = (mm: number) => `${(Math.max(mm, 5) / 210) * 100}%`;
   const ls = profile.lineSpacing > 0 ? profile.lineSpacing : 1.1;
   const para = (p: PPara) => {
     const l = byPara.get(p.i);
@@ -101,26 +100,58 @@ export function Paper({ blocks, issues, decisions, sel, profile, onPick }: Props
         sel={selPara === p.i && sel ? sel : ""} onPick={onPick} />
     );
   };
+  // tách theo phần trang (trang dọc / trang ngang có lề riêng); file không có thông tin phần → một tờ A4 theo mẫu
+  const pages = useMemo(() => {
+    const out: { sec: Extract<Block, { type: "section" }>; blocks: Block[] }[] = [];
+    for (const b of blocks) {
+      if (b.type === "section") out.push({ sec: b, blocks: [] });
+      else {
+        if (!out.length) {
+          const m = [profile.marginTop, profile.marginRight, profile.marginBottom, profile.marginLeft] as [number, number, number, number];
+          out.push({ sec: { type: "section", width: 210, landscape: false, margins: m }, blocks: [] });
+        }
+        out[out.length - 1].blocks.push(b);
+      }
+    }
+    return out.filter((p) => p.blocks.length > 0);
+  }, [blocks, profile]);
+  const table = (b: Extract<Block, { type: "table" }>, key: string) => (
+    <table key={key} className={`rv-tbl ${b.borders ? "" : "nb"}`}>
+      {b.cols.length > 0 && <colgroup>{b.cols.map((w, ci) => <col key={ci} style={{ width: `${w}%` }} />)}</colgroup>}
+      <tbody>
+        {b.rows.map((row, ri) => (
+          <tr key={ri}>{row.map((cell, ci) => {
+            const info = b.cells[ri]?.[ci];
+            if (info?.rows === 0) return null;
+            return (
+              <td key={ci} colSpan={info && info.span > 1 ? info.span : undefined} rowSpan={info && info.rows > 1 ? info.rows : undefined}
+                style={{ background: info?.fill ? `#${info.fill}` : undefined, verticalAlign: info?.valign === "center" ? "middle" : info?.valign ?? undefined }}>
+                {cell.map(para)}
+              </td>
+            );
+          })}</tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
-    <div className="rv-paper" style={{ fontFamily: `"${profile.font}", "Times New Roman", serif` }}>
-      <div className="rv-page" style={{
-        margin: `${pct(profile.marginTop)} ${pct(profile.marginRight)} ${pct(profile.marginBottom)} ${pct(profile.marginLeft)}`,
-        fontSize: `calc(${profile.size} / 595.3 * 100cqw)`,
-        lineHeight: 1.17 * ls,
-      }}>
-        {blocks.map((b, i) =>
-          b.type === "p" ? para(b) : (
-            <table key={`t${i}`} className={`rv-tbl ${b.borders ? "" : "nb"}`}>
-              {b.cols.length > 0 && <colgroup>{b.cols.map((w, ci) => <col key={ci} style={{ width: `${w}%` }} />)}</colgroup>}
-              <tbody>
-                {b.rows.map((row, ri) => (
-                  <tr key={ri}>{row.map((cell, ci) => <td key={ci}>{cell.map(para)}</td>)}</tr>
-                ))}
-              </tbody>
-            </table>
-          ),
-        )}
-      </div>
+    <div className="rv-pages">
+      {pages.map(({ sec, blocks: bs }, pi) => {
+        const pct = (mm: number) => `${(Math.max(mm, 5) / sec.width) * 100}%`;
+        const [mt, mr, mb, ml] = sec.margins;
+        return (
+          <div key={pi} className={`rv-paper ${sec.landscape ? "land" : ""}`} style={{ fontFamily: `"${profile.font}", "Times New Roman", serif` }}>
+            <div className="rv-page" style={{
+              margin: `${pct(mt)} ${pct(mr)} ${pct(mb)} ${pct(ml)}`,
+              // cỡ chữ theo bề rộng giấy (pt): 1 mm = 72 / 25,4 pt
+              fontSize: `calc(${profile.size} / ${(sec.width * 72) / 25.4} * 100cqw)`,
+              lineHeight: 1.17 * ls,
+            }}>
+              {bs.map((b, i) => (b.type === "p" ? para(b) : b.type === "table" ? table(b, `t${pi}-${i}`) : null))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

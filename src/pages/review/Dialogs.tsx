@@ -46,7 +46,7 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
         <button className="ghost" onClick={() => setP({ ...DEFAULT_PROFILE, name: profileName(DEFAULT_PROFILE) })}><RotateCcw />{tr("review.resetProfile", { name: profileName(DEFAULT_PROFILE) })}</button>
         <span className="grow" />
         <button onClick={onClose}><X />{tr("common.cancel")}</button>
-        <button className="primary" disabled={!valid} onClick={() => onSave({ ...p, font: p.font.trim(), name: storedName(p.name) })}>
+        <button className="primary" disabled={!valid} onClick={() => onSave({ ...p, rev: DEFAULT_PROFILE.rev, font: p.font.trim(), name: storedName(p.name) })}>
           <Check />{tr("common.apply")}
         </button>
       </>
@@ -59,7 +59,7 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
         <div className="rv-field wide">
           <span>{tr("review.fMode")}</span>
           <Picker className="rv-picker" label={tr(p.mode === "conform" ? "review.modeConform" : "review.modeTemplate")} title={tr("review.fMode")}
-            items={(["conform", "template"] as const).map((m) => ({
+            items={(["template", "conform"] as const).map((m) => ({
               id: m, label: tr(m === "conform" ? "review.modeConform" : "review.modeTemplate"), selected: p.mode === m,
             }))}
             onPick={(id) => set("mode", id as Profile["mode"])} />

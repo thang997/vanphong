@@ -697,6 +697,34 @@ fn space_rules(t: &[char], tech_at: &dyn Fn(usize) -> bool, out: &mut Vec<Found>
         let sugg = format!("{}. {}", sl(t, ws, k), sl(t, k + 1, we));
         out.push(Found { start: ws, end: we, wrong: sl(t, ws, we), sugg: Some(sugg), kind: "space", reason: "Thiếu dấu cách sau dấu chấm".into() });
     }
+    // 5) dấu gạch ngăn cách hai cụm chữ chỉ có dấu cách một bên: "Độc lập -Tự do", "Độc lập- Tự do" → "Độc lập - Tự do".
+    //    Chữ ghép / mã (e-mail, CCSD-DL-EU: không cách bên nào), số âm, gạch đầu dòng, mục "3- …" không bị bắt.
+    for k in 1..n.saturating_sub(1) {
+        if !"-–—".contains(t[k]) {
+            continue;
+        }
+        let (sp_before, sp_after) = (t[k - 1] == ' ', t[k + 1] == ' ');
+        if sp_before == sp_after {
+            continue;
+        }
+        // chữ liền trước (bỏ dấu cách) và chữ liền sau phải là chữ cái, trên cùng một dòng
+        let lb = if sp_before { k.checked_sub(2) } else { Some(k - 1) };
+        let ra = if sp_after { k + 2 } else { k + 1 };
+        let (Some(lb), Some(&rc)) = (lb, t.get(ra)) else { continue };
+        if !t[lb].is_alphabetic() || !rc.is_alphabetic() || tech_at(lb) || tech_at(ra) || near_tech(t, k, k + 1) {
+            continue;
+        }
+        if sp_before && k >= 2 && t[k - 2] == ' ' {
+            continue; // nhiều dấu cách → căn cột, bỏ qua
+        }
+        let mut ws = lb;
+        while ws > 0 && is_word_char(t[ws - 1]) {
+            ws -= 1;
+        }
+        let we = word_end(t, ra);
+        let sugg = format!("{} {} {}", sl(t, ws, lb + 1), t[k], sl(t, ra, we));
+        out.push(Found { start: ws, end: we, wrong: sl(t, ws, we), sugg: Some(sugg), kind: "space", reason: "Dấu gạch thiếu dấu cách một bên".into() });
+    }
 }
 
 fn word_rules(t: &[char], toks: &[Tok], out: &mut Vec<Found>) {
@@ -824,6 +852,17 @@ mod tests {
     fn none(s: &str) {
         let r = run(s);
         assert!(r.is_empty(), "{s:?}: không mong lỗi, được {r:?}");
+    }
+
+    #[test]
+    fn dash_spacing() {
+        one("Độc lập -Tự do - Hạnh phúc", "lập -Tự", "lập - Tự");
+        one("Độc lập- Tự do - Hạnh phúc", "lập- Tự", "lập - Tự");
+        none("Độc lập - Tự do - Hạnh phúc");
+        none("Gửi qua e-mail cho Bên B, mã hàng CCSD-DL-EU.");
+        none("- Giá trị hợp đồng đã bao gồm thuế.");
+        none("3- Hai bên cùng phối hợp.");
+        none("Nhiệt độ -5 độ, giao hàng từ 1-2 tuần.");
     }
 
     #[test]

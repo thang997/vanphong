@@ -48,9 +48,11 @@
   --star: #b08800;
   --pdf: #d93025;
   --word: #1a5fd0;
+  --appx: #0d7d6c;
   /* Nền đặc dưới chữ trắng (nhãn PDF/DOCX, ô icon): ≥4.5:1. */
   --pdf-solid: #d93025;
   --word-solid: #1a5fd0;
+  --appx-solid: #0d7d6c;
   --accent-glow: color-mix(in srgb, var(--accent) 35%, transparent);
   /* Nền quanh trang giấy (PDF, Word xem trước) + lớp phủ "đang mở". */
   --canvas: #e6e8ec;
@@ -130,8 +132,10 @@
   --star: #e0b443;
   --pdf: #ee5a50;
   --word: #4f8ef0;
+  --appx: #3cc4ad;
   --pdf-solid: #c93a33;
   --word-solid: #2f6fe0;
+  --appx-solid: #0f8574;
   --canvas: #101318;
   --overlay: rgba(22, 25, 31, 0.84);
   --backdrop: rgba(0, 0, 0, 0.55);
@@ -288,7 +292,7 @@ button .spinner { width: 0.95em; height: 0.95em; border-width: 2px; border-color
 /* ── Trang chủ ── */
 .home { flex: 1; overflow: auto; }
 .home-inner { max-width: 880px; margin: 0 auto; padding: 36px 32px 48px; display: flex; flex-direction: column; gap: 6px; }
-.task-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 22px 0 10px; }
+.task-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 22px 0 10px; }
 .task-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 20px;
   box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
@@ -298,6 +302,7 @@ button .spinner { width: 0.95em; height: 0.95em; border-width: 2px; border-color
 .task-ic svg.lucide { width: 24px; height: 24px; }
 .task-ic.pdf { background: var(--pdf-solid); }
 .task-ic.word { background: var(--word-solid); }
+.task-ic.appx { background: var(--appx-solid); }
 .drop-hint { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-sub); margin: 2px 0 22px; }
 
 /* ── Danh sách mở gần đây (ui/RecentList.tsx): hàng = nút mở + nút bỏ khỏi danh sách (không lồng nút trong nút). ── */
