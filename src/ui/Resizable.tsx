@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { useT } from "../store/lang";
 
 /**
  * Kích thước một khối, nhớ trong localStorage. Kẹp trong [min, max].
@@ -58,7 +59,8 @@ export function Splitter({
   min?: number;
   max?: number;
 }) {
-  title ??= "Kéo để đổi kích thước, bấm đúp để về mặc định";
+  const tr = useT();
+  title ??= tr("common.resizeHint");
   const last = useRef(0);
   const acc = useRef(0);
   const raf = useRef<number | null>(null);

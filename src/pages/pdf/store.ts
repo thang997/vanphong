@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { addRecent, baseName } from "../../store/recent";
 import { toast } from "../../ui/toast";
+import { locale, t } from "../../store/lang";
 import { pdfApi } from "./api";
 
 /* ── Tab: mỗi file một tab (thanh tab nhẹ phía trên tài liệu) ── */
@@ -49,7 +50,7 @@ useTabs.subscribe((s, prev) => {
 /** Byte của tài liệu: còn trong RAM thì dùng, không thì đọc lại từ đĩa. */
 export async function docBytes(d: PdfDoc): Promise<Uint8Array> {
   if (d.bytes) return d.bytes;
-  if (!d.path) throw new Error("Không còn dữ liệu file");
+  if (!d.path) throw new Error(t("pdf.noData"));
   return new Uint8Array(await pdfApi.read(d.path));
 }
 
@@ -75,7 +76,7 @@ export async function openPdfPath(path: string) {
     const buf = await pdfApi.read(path);
     openPdfBytes(new Uint8Array(buf), baseName(path), path);
   } catch (e) {
-    toast(`Không mở được ${baseName(path)}`, "bad", String(e));
+    toast(t("pdf.openFailed", { name: baseName(path) }), "bad", String(e));
     throw e;
   }
 }
@@ -104,7 +105,6 @@ export const useDefaultFlow = () =>
 /** Đã thành mặc định (đọc lại khi quay về app) → tắt hướng dẫn. */
 export const defaultDoneSeen = () => { if (flow.guide) setFlow({ guide: false }); };
 
-export const DEV_DEFAULT_NOTE = "Đang chạy bản thử nghiệm (npm run app:dev): đăng ký trỏ tới bản chạy thử, chỉ mở được khi bản này còn chạy. Hãy đặt mặc định từ bản đã cài.";
 
 /** Đặt Văn Phòng làm app mở PDF: đăng ký + hộp thoại "How do you want to open" của Windows (OpenWith.exe, chờ đóng).
  *  Chưa thành mặc định (bấm ra ngoài / không tick "Always") → mở Settings → Default apps + hiện hướng dẫn từng bước. */
@@ -115,17 +115,17 @@ export async function setDefaultPdfApp(file?: string) {
     const st = await pdfApi.registerDefault(file);
     if (st.isDefault) {
       setFlow({ busy: false, guide: false });
-      toast("Văn Phòng đã là app mặc định mở file PDF.");
+      toast(t("pdf.isDefault"));
     } else {
       setFlow({ busy: false, guide: true });
-      toast("Chưa đổi app mở PDF mặc định", "warn", "Đã mở Cài đặt của Windows — làm theo hướng dẫn trong thẻ \"App mở PDF mặc định\".");
+      toast(t("pdf.notChanged"), "warn", t("pdf.notChangedDetail"));
       await pdfApi.openSettings().catch(() => {});
     }
-    if (st.dev) toast("Bản thử nghiệm", "warn", DEV_DEFAULT_NOTE);
+    if (st.dev) toast(t("pdf.devBuild"), "warn", t("pdf.devNote"));
     return st;
   } catch (e) {
     setFlow({ busy: false });
-    toast("Không đặt được app mặc định", "bad", String(e));
+    toast(t("pdf.setDefaultFailed"), "bad", String(e));
     return null;
   }
 }
@@ -143,4 +143,4 @@ export function derToPem(b64: string) {
 }
 
 export const fmtTime = (sec: number | null | undefined) =>
-  sec ? new Date(sec * 1000).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+  sec ? new Date(sec * 1000).toLocaleString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Check, CircleX, Info, TriangleAlert } from "lucide-react";
+import { t } from "../store/lang";
 
 /**
  * Thông báo nhỏ góc dưới cửa sổ (một cái một lúc, `<ToastHost/>` đặt ở App): kết quả "đã copy", "đã lưu…", lỗi
@@ -31,23 +32,23 @@ function preview(s: string): string {
 export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Đã copy", "ok", preview(text));
+    toast(t("common.copied"), "ok", preview(text));
     return true;
   } catch {
-    toast("Không copy được", "bad");
+    toast(t("common.copyFailed"), "bad");
     return false;
   }
 }
 
 export function ToastHost() {
-  const t = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => current);
-  if (!t) return null;
-  const icon = t.kind === "ok" ? <Check /> : t.kind === "bad" ? <CircleX /> : t.kind === "warn" ? <TriangleAlert /> : <Info />;
+  const cur = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => current);
+  if (!cur) return null;
+  const icon = cur.kind === "ok" ? <Check /> : cur.kind === "bad" ? <CircleX /> : cur.kind === "warn" ? <TriangleAlert /> : <Info />;
   return (
-    <div key={t.id} className={`toast ${t.kind}`} role="status" onClick={() => { current = null; emit(); }}>
+    <div key={cur.id} className={`toast ${cur.kind}`} role="status" onClick={() => { current = null; emit(); }}>
       {icon}
-      <span className="toast-text">{t.text}</span>
-      {t.detail && <span className="toast-detail">{t.detail}</span>}
+      <span className="toast-text">{cur.text}</span>
+      {cur.detail && <span className="toast-detail">{cur.detail}</span>}
     </div>
   );
 }

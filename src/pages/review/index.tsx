@@ -4,7 +4,8 @@ import {
 } from "lucide-react";
 import { openDropped, openFile, pickFiles, registerDropper, registerOpener, useNav } from "../../store/nav";
 import { removeRecent, useRecent, when } from "../../store/recent";
-import { errText, openPath as osOpen, profileLine } from "./api";
+import { rich, useT } from "../../store/lang";
+import { errText, openPath as osOpen, profileLine, profileName } from "./api";
 import { Confirm, ProfileModal } from "./Dialogs";
 import { Panel } from "./Panel";
 import { Paper } from "./Paper";
@@ -21,6 +22,7 @@ registerDropper("docx", openDroppedFile);
 const unsaved = (d: Doc) => !d.saved && Object.keys(d.decisions).length > 0;
 
 function SavedBanner({ d }: { d: Doc }) {
+  const tr = useT();
   const [err, setErr] = useState<string>();
   const s = d.saved!;
   const name = s.path.slice(Math.max(s.path.lastIndexOf("\\"), s.path.lastIndexOf("/")) + 1);
@@ -29,13 +31,13 @@ function SavedBanner({ d }: { d: Doc }) {
       <div className="banner ok rv-banner">
         <CircleCheck />
         <span className="grow">
-          Đã lưu: {name} — {s.fixed > 0 ? "mở bằng Word để xem các chỗ sửa (Track Changes)" : "định dạng đã chỉnh theo mẫu"}
+          {tr("review.saved", { name, detail: tr(s.fixed > 0 ? "review.savedTrack" : "review.savedFormatted") })}
         </span>
-        <button className="small" onClick={() => osOpen(s.path, false).catch((e) => setErr(errText(e)))}><FileText />Mở file</button>
-        <button className="small" onClick={() => osOpen(s.path, true).catch((e) => setErr(errText(e)))}><FolderOpen />Mở thư mục</button>
+        <button className="small" onClick={() => osOpen(s.path, false).catch((e) => setErr(errText(e)))}><FileText />{tr("common.openFile")}</button>
+        <button className="small" onClick={() => osOpen(s.path, true).catch((e) => setErr(errText(e)))}><FolderOpen />{tr("common.openFolder")}</button>
       </div>
       {s.failed > 0 && (
-        <div className="banner warn rv-banner"><TriangleAlert />{s.failed} lỗi không sửa tự động được — hãy sửa các chỗ đó trong Word.</div>
+        <div className="banner warn rv-banner"><TriangleAlert />{tr("review.failedFix", { count: s.failed })}</div>
       )}
       {err && <div className="banner bad rv-banner"><TriangleAlert />{err}</div>}
     </>
@@ -43,6 +45,7 @@ function SavedBanner({ d }: { d: Doc }) {
 }
 
 function Workspace({ d }: { d: Doc }) {
+  const tr = useT();
   const profile = useReview((s) => s.profile);
   const [editProfile, setEditProfile] = useState(false);
   const pick = useCallback((id: string) => select(d.key, id), [d.key]);
@@ -65,12 +68,12 @@ function Workspace({ d }: { d: Doc }) {
       <div className="rv-top">
         <div className="rv-title">
           <div className="rv-fname" title={d.path ?? d.name}>{d.name}</div>
-          <div className="muted small">Mẫu: {profile.name} · {profileLine(profile)}</div>
+          <div className="muted small">{tr("review.templateLine", { name: profileName(profile), detail: profileLine(profile) })}</div>
         </div>
         <span className="grow" />
-        <button onClick={() => setEditProfile(true)} disabled={d.loading}><SlidersHorizontal />Đổi mẫu</button>
+        <button onClick={() => setEditProfile(true)} disabled={d.loading}><SlidersHorizontal />{tr("review.changeTemplate")}</button>
         <button className="primary" onClick={() => void saveDoc(d.key)} disabled={!r || d.loading || d.saving}>
-          {d.saving ? <span className="spinner" /> : <Save />}{d.saving ? "Đang lưu…" : "Lưu bản đã soát"}
+          {d.saving ? <span className="spinner" /> : <Save />}{d.saving ? tr("common.saving") : tr("review.saveReviewed")}
         </button>
       </div>
       {d.saved && <SavedBanner d={d} />}
@@ -81,17 +84,17 @@ function Workspace({ d }: { d: Doc }) {
           <div className="card rv-msg">
             <div className="error-box">{d.error}</div>
             <div className="rv-msg-actions">
-              <button onClick={() => void retry(d.key)}><RefreshCw />Thử lại</button>
-              <button onClick={() => closeTab(d.key)}><X />Đóng</button>
+              <button onClick={() => void retry(d.key)}><RefreshCw />{tr("common.retry")}</button>
+              <button onClick={() => closeTab(d.key)}><X />{tr("common.close")}</button>
             </div>
           </div>
         </div>
       ) : !r ? (
-        <div className="rv-center"><span className="spinner" />Đang soát văn bản…</div>
+        <div className="rv-center"><span className="spinner" />{tr("review.checking")}</div>
       ) : (
         <div className="rv-body">
           <div className="rv-paper-wrap" onClick={() => select(d.key, undefined)}>
-            {d.loading && <div className="rv-reloading"><span className="spinner" />Đang áp dụng mẫu…</div>}
+            {d.loading && <div className="rv-reloading"><span className="spinner" />{tr("review.applying")}</div>}
             <Paper blocks={r.blocks} issues={r.issues} decisions={d.decisions} sel={d.sel} profile={profile} onPick={pick} />
           </div>
           <Panel docKey={d.key} report={r} decisions={d.decisions} sel={d.sel} profile={profile} />
@@ -106,6 +109,7 @@ function Workspace({ d }: { d: Doc }) {
 }
 
 function Empty() {
+  const tr = useT();
   const recent = useRecent().filter((r) => r.kind === "docx").slice(0, 8);
   const profile = useReview((s) => s.profile);
   const [editProfile, setEditProfile] = useState(false);
@@ -113,21 +117,18 @@ function Empty() {
     <div className="rv-empty">
       <div className="card rv-empty-card">
         <div className="task-ic word"><FileCheck2 /></div>
-        <h2>Soát hợp đồng Word</h2>
-        <p className="muted">
-          Chọn file hợp đồng (.docx). Văn Phòng chỉnh lề, font chữ, giãn dòng theo mẫu chung và tìm lỗi chính tả để bạn
-          duyệt từng chỗ. Không đổi nội dung, file gốc được giữ nguyên.
-        </p>
+        <h2>{tr("home.wordTitle")}</h2>
+        <p className="muted">{tr("review.emptyDesc")}</p>
         <div className="rv-empty-actions">
-          <button className="primary" onClick={() => void pickFiles(["docx"])}><FolderOpen />Chọn file Word</button>
-          <button onClick={() => setEditProfile(true)}><SlidersHorizontal />Đổi mẫu</button>
+          <button className="primary" onClick={() => void pickFiles(["docx"])}><FolderOpen />{tr("home.pickWord")}</button>
+          <button onClick={() => setEditProfile(true)}><SlidersHorizontal />{tr("review.changeTemplate")}</button>
         </div>
-        <div className="muted small">Mẫu đang dùng: {profile.name} · {profileLine(profile)}</div>
-        <div className="drop-hint rv-drop-hint"><Upload />Hoặc kéo file Word thả vào đây</div>
+        <div className="muted small">{tr("review.templateInUse", { name: profileName(profile), detail: profileLine(profile) })}</div>
+        <div className="drop-hint rv-drop-hint"><Upload />{tr("review.dropHint")}</div>
       </div>
       {recent.length > 0 && (
         <div className="card rv-recent">
-          <div className="card-head"><span>File Word mở gần đây</span></div>
+          <div className="card-head"><span>{tr("review.recent")}</span></div>
           <div className="recent-list">
             {recent.map((r) => (
               <div key={r.path} className="recent-row" role="button" tabIndex={0} title={r.path}
@@ -136,7 +137,7 @@ function Empty() {
                 <span className="ftag docx">DOCX</span>
                 <span className="recent-name">{r.name}</span>
                 <span className="recent-dir">{r.path.slice(0, r.path.length - r.name.length - 1)}</span>
-                <span className="recent-when">{when(r.ts)}</span>
+                <span className="recent-when">{when(r.ts, tr)}</span>
               </div>
             ))}
           </div>
@@ -152,6 +153,7 @@ function Empty() {
 
 /** Trang "Soát văn bản": nhiều file mở cùng lúc, mỗi file một thẻ. */
 export default function ReviewPage() {
+  const tr = useT();
   const docs = useReview((s) => s.docs);
   const active = useReview((s) => s.active);
   const [drag, setDrag] = useState(false);
@@ -200,20 +202,20 @@ export default function ReviewPage() {
               onAuxClick={(e) => { if (e.button === 1) tryClose(d); }}>
               {d.loading ? <span className="spinner" /> : d.error ? <TriangleAlert className="rv-tab-bad" /> : <FileText />}
               <span className="rv-tab-name">{d.name}</span>
-              <button className="icon-btn" title="Đóng" aria-label="Đóng"
+              <button className="icon-btn" title={tr("common.close")} aria-label={tr("common.close")}
                 onClick={(e) => { e.stopPropagation(); tryClose(d); }}><X /></button>
             </div>
           ))}
-          <button className="ghost small rv-tab-add" onClick={() => void pickFiles(["docx"])} title="Mở thêm file Word (Ctrl+O)">
-            <Plus />Mở thêm
+          <button className="ghost small rv-tab-add" onClick={() => void pickFiles(["docx"])} title={tr("review.openMoreTitle")}>
+            <Plus />{tr("review.openMore")}
           </button>
         </div>
       )}
       {cur ? <Workspace key={cur.key} d={cur} /> : <Empty />}
       {asking && (
-        <Confirm title="Đóng file?"
-          text={<>Bạn đã duyệt lỗi trong <b>{asking.name}</b> nhưng chưa lưu. Đóng file thì các lựa chọn này sẽ mất.</>}
-          ok={<><X />Đóng không lưu</>}
+        <Confirm title={tr("review.closeTitle")}
+          text={rich(tr("review.closeText"), { name: <b>{asking.name}</b> })}
+          ok={<><X />{tr("review.closeNoSave")}</>}
           onCancel={() => setAsking(null)}
           onOk={() => { closeTab(asking.key); setAsking(null); }} />
       )}

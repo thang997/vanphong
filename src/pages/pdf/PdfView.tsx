@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useNav } from "../../store/nav";
+import { t, useT, type TKey, type TParams } from "../../store/lang";
 import { Picker } from "../../ui/Picker";
 import { ContextMenu, type CtxItem } from "../../ui/ContextMenu";
 import { Splitter, useSplitSize } from "../../ui/Resizable";
@@ -22,8 +23,9 @@ import { applyRedaction, RedactBar, RedactLayer, type ImageMethod, type RedactMa
 type Side = "sigs" | "thumbs" | "outline";
 const SIDE_KEY = "vanphong.pdf.side";
 const ZOOMS = ["auto", "page-fit", "page-width", "0.5", "0.75", "1", "1.25", "1.5", "2", "3", "4"];
-const zoomLabel = (v: string) =>
-  v === "auto" ? "Tự động" : v === "page-fit" ? "Vừa trang" : v === "page-width" ? "Vừa chiều ngang" : `${Math.round(Number(v) * 100)}%`;
+type Tr = (key: TKey, params?: TParams) => string;
+const zoomLabel = (v: string, tr: Tr) =>
+  v === "auto" ? tr("pdf.zoomAuto") : v === "page-fit" ? tr("pdf.zoomPage") : v === "page-width" ? tr("pdf.zoomWidth") : `${Math.round(Number(v) * 100)}%`;
 /** Mức chữ ký → kiểu dải thông báo chung `.banner ok|warn|bad`. */
 const BANNER: Record<SigStatus, string> = { valid: "ok", unknown: "warn", invalid: "bad" };
 
@@ -49,17 +51,18 @@ interface Ctx {
 
 /** Mở link ngoài trong PDF: hỏi trước (PDF là dữ liệu không tin cậy) rồi mở bằng trình duyệt. */
 async function openExternal(url: string) {
-  const ok = await confirmDialog({ title: "Mở đường link", message: `File PDF muốn mở:\n${url}\n\nMở bằng trình duyệt?`, confirmLabel: "Mở link", danger: false });
-  if (ok) await pdfApi.openUrl(url).catch((e) => toast("Không mở được link", "bad", String(e)));
+  const ok = await confirmDialog({ title: t("pdf.linkTitle"), message: t("pdf.linkMsg", { url }), confirmLabel: t("pdf.linkOpen"), danger: false });
+  if (ok) await pdfApi.openUrl(url).catch((e) => toast(t("pdf.linkFailed"), "bad", String(e)));
 }
 
 /** Lỗi che thông tin → câu dễ hiểu. */
 const redactErrText = (msg: string) =>
-  msg === "__BAD_HASH__" ? "File công cụ tải về bị lỗi (không khớp mã kiểm tra) — hãy thử lại."
-  : msg === "__NEED_MUPDF__" ? "Chưa có công cụ che thông tin — hãy thử lại để tải."
+  msg === "__BAD_HASH__" ? t("pdf.badHash")
+  : msg === "__NEED_MUPDF__" ? t("pdf.needTool")
   : msg;
 
 export function PdfTab({ tab }: { tab: PdfTabInfo }) {
+  const tr = useT();
   const doc = getDoc(tab.id);
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -261,7 +264,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
     printSignal.current = { cancelled: false };
     setPrinting({ i: 0, n: c.pdf.numPages });
     try { await printPdf(c.pdf, (i, n) => setPrinting({ i, n }), printSignal.current); }
-    catch (e) { toast("In không thành công", "bad", String(e)); }
+    catch (e) { toast(tr("pdf.printFailed"), "bad", String(e)); }
     finally { setPrinting(null); }
   };
 
@@ -274,7 +277,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
   const showSigned = (s: SigOut) => {
     if (!doc || !s.revEnd) return;
     setDetails(null);
-    void docBytes(doc).then((b) => openPdfBytes(b.slice(0, s.revEnd), `${doc.name} (bản lúc ${s.signer ?? s.field} ký)`));
+    void docBytes(doc).then((b) => openPdfBytes(b.slice(0, s.revEnd), tr("pdf.signedVersionName", { name: doc.name, signer: s.signer ?? s.field })));
   };
 
   /* ── Che thông tin (xoá thật bằng MuPDF) ── */
@@ -331,76 +334,76 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
     void verifyDoc(doc).then(setVerify).catch((e) => setVerify({ signatures: [], error: String(e) })).finally(() => setVerifying(false));
   };
   const menuItems = (): CtxItem[] => [
-    { id: "open", icon: <FolderOpen />, label: "Mở file PDF khác…", hint: "Ctrl+O", action: () => void openPdfDialog() },
-    { id: "reveal", icon: <FolderOpen />, label: "Mở thư mục chứa file", disabled: !doc?.path, action: () => doc?.path && void pdfApi.reveal(doc.path) },
-    { id: "copy", icon: <Copy />, label: "Copy đường dẫn file", disabled: !doc?.path, action: () => doc?.path && void copyText(doc.path) },
-    { id: "rotate", icon: <RotateCw />, label: "Xoay trang", action: rotate },
-    { id: "reload", icon: <RefreshCw />, label: "Kiểm lại chữ ký", action: reverify },
+    { id: "open", icon: <FolderOpen />, label: tr("pdf.menuOpen"), hint: "Ctrl+O", action: () => void openPdfDialog() },
+    { id: "reveal", icon: <FolderOpen />, label: tr("pdf.menuReveal"), disabled: !doc?.path, action: () => doc?.path && void pdfApi.reveal(doc.path) },
+    { id: "copy", icon: <Copy />, label: tr("pdf.menuCopyPath"), disabled: !doc?.path, action: () => doc?.path && void copyText(doc.path) },
+    { id: "rotate", icon: <RotateCw />, label: tr("pdf.menuRotate"), action: rotate },
+    { id: "reload", icon: <RefreshCw />, label: tr("pdf.menuReverify"), action: reverify },
     { id: "s1", sep: true },
-    { id: "default", icon: <Star />, label: "Đặt làm app mở PDF mặc định", action: () => void setDefaultPdfApp(doc?.path || undefined) },
-    { id: "trust", icon: <BadgeCheck />, label: "Quản lý chứng thư tin cậy", action: () => setTrustOpen(true) },
+    { id: "default", icon: <Star />, label: tr("pdf.setDefault"), action: () => void setDefaultPdfApp(doc?.path || undefined) },
+    { id: "trust", icon: <BadgeCheck />, label: tr("pdf.manageTrust"), action: () => setTrustOpen(true) },
   ];
 
-  if (!doc) return <div className="page-empty">Nội dung file không còn trong bộ nhớ — hãy mở lại file.</div>;
+  if (!doc) return <div className="page-empty">{tr("pdf.gone")}</div>;
 
   const SIDE_TABS: { id: Side; icon: React.ReactNode; label: string }[] = [
-    { id: "sigs", icon: <FileSignature />, label: "Chữ ký" },
-    { id: "thumbs", icon: <LayoutGrid />, label: "Trang" },
-    { id: "outline", icon: <ListTree />, label: "Mục lục" },
+    { id: "sigs", icon: <FileSignature />, label: tr("pdf.sideSigs") },
+    { id: "thumbs", icon: <LayoutGrid />, label: tr("pdf.sidePages") },
+    { id: "outline", icon: <ListTree />, label: tr("pdf.sideOutline") },
   ];
 
   return (
     <div className="pdf-tab" ref={rootRef}>
-      <div className="pdf-top" role="toolbar" aria-label="Thanh công cụ PDF">
+      <div className="pdf-top" role="toolbar" aria-label={tr("pdf.toolbar")}>
         <span className="pdf-fname" title={doc.path || doc.name}><FileText />{doc.name}</span>
-        <div className="pdf-chip" aria-label="Trang">
-          <button className="icon-btn" title="Trang trước" aria-label="Trang trước" disabled={page <= 1} onClick={() => goPage(page - 1)}><ChevronLeft /></button>
-          <input type="text" className="pdf-page-input" value={pageInput} aria-label="Số trang"
+        <div className="pdf-chip" aria-label={tr("pdf.page")}>
+          <button className="icon-btn" title={tr("pdf.prevPage")} aria-label={tr("pdf.prevPage")} disabled={page <= 1} onClick={() => goPage(page - 1)}><ChevronLeft /></button>
+          <input type="text" className="pdf-page-input" value={pageInput} aria-label={tr("pdf.pageNumber")}
             onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ""))}
             onKeyDown={(e) => { if (e.key === "Enter") goPage(Number(pageInput)); }}
             onBlur={() => setPageInput(String(page))} />
           <span className="muted pdf-page-total">/ {pages || "—"}</span>
-          <button className="icon-btn" title="Trang sau" aria-label="Trang sau" disabled={page >= pages} onClick={() => goPage(page + 1)}><ChevronRight /></button>
+          <button className="icon-btn" title={tr("pdf.nextPage")} aria-label={tr("pdf.nextPage")} disabled={page >= pages} onClick={() => goPage(page + 1)}><ChevronRight /></button>
         </div>
-        <div className="pdf-chip" aria-label="Thu phóng">
-          <button className="icon-btn" title="Thu nhỏ (Ctrl+-)" aria-label="Thu nhỏ" onClick={() => zoomStep(-1)}><Minus /></button>
+        <div className="pdf-chip" aria-label={tr("pdf.zoom")}>
+          <button className="icon-btn" title={tr("pdf.zoomOutTitle")} aria-label={tr("pdf.zoomOut")} onClick={() => zoomStep(-1)}><Minus /></button>
           <Picker
             className="pdf-zoom"
-            label={zoom.preset ? zoomLabel(zoom.preset) : `${Math.round(zoom.scale * 100)}%`}
-            title="Thu phóng (Ctrl+0 về 100%)"
-            items={ZOOMS.map((z) => ({ id: z, label: zoomLabel(z), selected: z === zoom.preset || (!zoom.preset && Math.abs(Number(z) - zoom.scale) < 0.001) }))}
+            label={zoom.preset ? zoomLabel(zoom.preset, tr) : `${Math.round(zoom.scale * 100)}%`}
+            title={tr("pdf.zoomTitle")}
+            items={ZOOMS.map((z) => ({ id: z, label: zoomLabel(z, tr), selected: z === zoom.preset || (!zoom.preset && Math.abs(Number(z) - zoom.scale) < 0.001) }))}
             onPick={setZoomValue}
           />
-          <button className="icon-btn" title="Phóng to (Ctrl++)" aria-label="Phóng to" onClick={() => zoomStep(1)}><Plus /></button>
+          <button className="icon-btn" title={tr("pdf.zoomInTitle")} aria-label={tr("pdf.zoomIn")} onClick={() => zoomStep(1)}><Plus /></button>
         </div>
         {findOpen ? (
           <div className={`pdf-find ${matches.notFound ? "nf" : ""}`}>
             <Search />
-            <input type="text" ref={findRef} value={find} placeholder="Tìm trong tài liệu…" aria-label="Tìm trong tài liệu"
+            <input type="text" ref={findRef} value={find} placeholder={tr("pdf.findPlaceholder")} aria-label={tr("pdf.findLabel")}
               onChange={(e) => { setFind(e.target.value); dispatchFind("", false, e.target.value); }}
               onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
                 if (e.key === "Enter") { e.preventDefault(); dispatchFind("again", e.shiftKey); }
                 else if (e.key === "Escape") { e.preventDefault(); closeFind(); }
               }} />
-            <span className="muted small pdf-find-count">{find ? (matches.total ? `${matches.current}/${matches.total}` : matches.notFound ? "Không thấy" : "") : ""}</span>
-            <button className="icon-btn" title="Kết quả trước (Shift+Enter)" aria-label="Kết quả trước" onClick={() => dispatchFind("again", true)}><ChevronUp /></button>
-            <button className="icon-btn" title="Kết quả sau (Enter)" aria-label="Kết quả sau" onClick={() => dispatchFind("again", false)}><ChevronDown /></button>
-            <button className="icon-btn" title="Đóng ô tìm (Esc)" aria-label="Đóng ô tìm" onClick={closeFind}><X /></button>
+            <span className="muted small pdf-find-count">{find ? (matches.total ? `${matches.current}/${matches.total}` : matches.notFound ? tr("pdf.notFound") : "") : ""}</span>
+            <button className="icon-btn" title={tr("pdf.findPrevTitle")} aria-label={tr("pdf.findPrev")} onClick={() => dispatchFind("again", true)}><ChevronUp /></button>
+            <button className="icon-btn" title={tr("pdf.findNextTitle")} aria-label={tr("pdf.findNext")} onClick={() => dispatchFind("again", false)}><ChevronDown /></button>
+            <button className="icon-btn" title={tr("pdf.findCloseTitle")} aria-label={tr("pdf.findClose")} onClick={closeFind}><X /></button>
           </div>
         ) : (
-          <button className="ghost" title="Tìm chữ trong tài liệu (Ctrl+F)" onClick={openFind}><Search />Tìm</button>
+          <button className="ghost" title={tr("pdf.findTitle")} onClick={openFind}><Search />{tr("pdf.find")}</button>
         )}
         <span className="grow" />
-        <button className="ghost" title="In (Ctrl+P)" disabled={state !== "ready" || !!printing} onClick={() => void print()}><Printer />In</button>
+        <button className="ghost" title={tr("pdf.printTitle")} disabled={state !== "ready" || !!printing} onClick={() => void print()}><Printer />{tr("pdf.print")}</button>
         <button className={`ghost ${redactOn ? "on" : ""}`} aria-pressed={redactOn} disabled={state !== "ready"} onClick={toggleRedact}
-          title="Che thông tin — xoá hẳn chữ và ảnh khỏi file PDF (không phải chỉ che đi), lưu thành file mới"><EyeOff />Che thông tin</button>
+          title={tr("pdf.redactTitle")}><EyeOff />{tr("pdf.redact")}</button>
         <span className="pdf-top-sep" />
-        <button className={`icon-btn pdf-sig-btn ${summary ? `lv-${summary.level}` : ""}`} title="Chữ ký" aria-label="Chữ ký" onClick={() => setSide(side === "sigs" ? null : "sigs")}>
+        <button className={`icon-btn pdf-sig-btn ${summary ? `lv-${summary.level}` : ""}`} title={tr("pdf.sideSigs")} aria-label={tr("pdf.sideSigs")} onClick={() => setSide(side === "sigs" ? null : "sigs")}>
           {verifying ? <Spinner /> : <FileSignature />}
           {sigCount > 0 && <span className="pdf-badge">{sigCount}</span>}
         </button>
-        <button className={`icon-btn ${side ? "on" : ""}`} title="Bảng bên: chữ ký, trang, mục lục" aria-label="Bảng bên" aria-pressed={!!side} onClick={() => setSide(side ? null : "sigs")}><PanelRight /></button>
-        <button className="icon-btn" title="Thêm" aria-label="Thêm" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 240, y: r.bottom + 4 }); }}><MoreHorizontal /></button>
+        <button className={`icon-btn ${side ? "on" : ""}`} title={tr("pdf.sidePanelTitle")} aria-label={tr("pdf.sidePanel")} aria-pressed={!!side} onClick={() => setSide(side ? null : "sigs")}><PanelRight /></button>
+        <button className="icon-btn" title={tr("pdf.more")} aria-label={tr("pdf.more")} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 240, y: r.bottom + 4 }); }}><MoreHorizontal /></button>
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
       {redactOn && (
@@ -411,22 +414,22 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
         />
       )}
       {redactOn && !rBusy && !rErr && !marks.length && (
-        <div className="banner info pdf-banner"><Info /><span className="grow">{rTool === "box" ? "Kéo chuột thành khung quanh chữ hoặc ảnh cần che. Khung đỏ chỉ để xem trước." : "Bôi đen đoạn chữ cần che bằng chuột. Khung đỏ chỉ để xem trước."}</span></div>
+        <div className="banner info pdf-banner"><Info /><span className="grow">{tr(rTool === "box" ? "pdf.redactHintBox" : "pdf.redactHintText")}</span></div>
       )}
-      {redactOn && rErr && <div className="banner bad pdf-banner"><TriangleAlert /><span className="grow">Không che được: {rErr}</span></div>}
+      {redactOn && rErr && <div className="banner bad pdf-banner"><TriangleAlert /><span className="grow">{tr("pdf.redactFailed", { error: rErr })}</span></div>}
       {rDone && (
         <div className={`banner ${rDone.leftChars || rDone.leftImages ? "warn" : "ok"} pdf-banner`}>
           {rDone.leftChars || rDone.leftImages ? <TriangleAlert /> : <CircleCheck />}
           <span className="grow">
-            Đã xoá vĩnh viễn {rDone.chars} ký tự và {rDone.images} ảnh — đã mở file mới.{" "}
+            {tr("pdf.redactDone", { chars: rDone.chars, images: rDone.images })}{" "}
             <span className="banner-hint">
               {rDone.leftChars || rDone.leftImages
-                ? `Kiểm lại thấy còn ${rDone.leftChars} ký tự / ${rDone.leftImages} ảnh trong vùng: "${rDone.leftText.slice(0, 60)}"`
-                : "Đã kiểm lại: không còn gì trong các vùng đã chọn."}
+                ? tr("pdf.redactLeft", { chars: rDone.leftChars, images: rDone.leftImages, text: rDone.leftText.slice(0, 60) })
+                : tr("pdf.redactClean")}
             </span>
           </span>
-          <button onClick={() => void pdfApi.reveal(rDone.path)}><FolderOpen />Mở thư mục</button>
-          <button className="icon-btn" title="Đóng" aria-label="Đóng" onClick={() => setRDone(null)}><X /></button>
+          <button onClick={() => void pdfApi.reveal(rDone.path)}><FolderOpen />{tr("common.openFolder")}</button>
+          <button className="icon-btn" title={tr("common.close")} aria-label={tr("common.close")} onClick={() => setRDone(null)}><X /></button>
         </div>
       )}
 
@@ -437,10 +440,10 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
             <div>{summary.text}</div>
             {summary.hint && <div className="banner-hint">{summary.hint}</div>}
           </div>
-          {mainSig && <button onClick={() => setDetails(mainSig)}><Info />Xem chi tiết</button>}
+          {mainSig && <button onClick={() => setDetails(mainSig)}><Info />{tr("pdf.details")}</button>}
         </div>
       )}
-      {verify?.error && <div className="banner warn pdf-banner"><TriangleAlert /><span className="grow">Không đọc được chữ ký: {verify.error}</span></div>}
+      {verify?.error && <div className="banner warn pdf-banner"><TriangleAlert /><span className="grow">{tr("pdf.sigReadFailed", { error: verify.error })}</span></div>}
 
       <div className="pdf-body">
         <div className="pdf-stage">
@@ -450,23 +453,23 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
           {redactOn && state === "ready" && ctx.current && scrollRef.current && (
             <RedactLayer scroll={scrollRef.current} viewer={ctx.current.viewer} marks={marks} tool={rTool} version={viewVer} onAdd={addMarks} onRemove={removeMark} />
           )}
-          {state === "loading" && <div className="pdf-overlay"><Loading label="Đang mở file…" /></div>}
-          {state === "error" && <div className="pdf-overlay"><div className="error-box pdf-error">Không mở được file PDF: {error}</div></div>}
+          {state === "loading" && <div className="pdf-overlay"><Loading label={tr("pdf.opening")} /></div>}
+          {state === "error" && <div className="pdf-overlay"><div className="error-box pdf-error">{tr("pdf.openError", { error })}</div></div>}
           {state === "password" && (
             <div className="pdf-overlay">
               <form className="card pdf-password" onSubmit={(e) => { e.preventDefault(); void open(pw); }}>
-                <div className="pdf-password-title"><Lock />Tài liệu được bảo vệ bằng mật khẩu</div>
-                <input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Mật khẩu" aria-label="Mật khẩu" />
-                {pwWrong && <div className="error-text small">Sai mật khẩu.</div>}
-                <div className="pdf-row-end"><button className="primary" type="submit"><LockOpen />Mở khoá</button></div>
+                <div className="pdf-password-title"><Lock />{tr("pdf.pwTitle")}</div>
+                <input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} placeholder={tr("pdf.password")} aria-label={tr("pdf.password")} />
+                {pwWrong && <div className="error-text small">{tr("pdf.pwWrong")}</div>}
+                <div className="pdf-row-end"><button className="primary" type="submit"><LockOpen />{tr("pdf.unlock")}</button></div>
               </form>
             </div>
           )}
           {printing && (
             <div className="pdf-overlay">
               <div className="card pdf-printing-box">
-                <Loading variant="inline" label={`Đang chuẩn bị trang để in ${printing.i}/${printing.n}…`} />
-                <button onClick={() => { printSignal.current.cancelled = true; }}><X />Huỷ</button>
+                <Loading variant="inline" label={tr("pdf.preparingPrint", { i: printing.i, n: printing.n })} />
+                <button onClick={() => { printSignal.current.cancelled = true; }}><X />{tr("common.cancel")}</button>
               </div>
             </div>
           )}
@@ -476,7 +479,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
             <Splitter axis="x" live="next" min={200} max={520} onResize={(d) => setSideW((w) => w - d)} onReset={() => setSideW(300)} />
             <aside className="pdf-side" style={{ width: sideW }}>
               <div className="pdf-side-head">
-                <div className="seg" role="tablist" aria-label="Bảng bên">
+                <div className="seg" role="tablist" aria-label={tr("pdf.sidePanel")}>
                   {SIDE_TABS.map((s) => (
                     <button key={s.id} role="tab" aria-selected={side === s.id} className={side === s.id ? "on" : ""} onClick={() => setSide(s.id)}>
                       {s.icon}{s.label}{s.id === "sigs" && sigCount > 0 ? <span className="pdf-count">{sigCount}</span> : null}
@@ -484,7 +487,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
                   ))}
                 </div>
                 <span className="grow" />
-                <button className="icon-btn" title="Đóng bảng bên" aria-label="Đóng bảng bên" onClick={() => setSide(null)}><X /></button>
+                <button className="icon-btn" title={tr("pdf.closeSide")} aria-label={tr("pdf.closeSide")} onClick={() => setSide(null)}><X /></button>
               </div>
               <div className="pdf-side-body">
                 {side === "thumbs" && pdf && <Thumbs pdf={pdf} pages={pageSt} onPick={pickPage} />}
@@ -543,6 +546,7 @@ class ThumbQueue {
 }
 
 const Thumb = memo(function Thumb({ pdf, n, pages, onPick, queue }: { pdf: PDFDocumentProxy; n: number; pages: PageStore; onPick: (n: number) => void; queue: ThumbQueue }) {
+  const tr = useT();
   const active = useSyncExternalStore(pages.sub, () => pages.get() === n);
   const box = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -578,7 +582,7 @@ const Thumb = memo(function Thumb({ pdf, n, pages, onPick, queue }: { pdf: PDFDo
     return () => { done = true; io.disconnect(); queue.remove(n); task?.cancel(); };
   }, [pdf, n, queue]);
   return (
-    <button ref={box} className={`pdf-thumb ${active ? "on" : ""}`} data-n={n} tabIndex={active ? 0 : -1} onClick={() => onPick(n)} aria-label={`Trang ${n}`}>
+    <button ref={box} className={`pdf-thumb ${active ? "on" : ""}`} data-n={n} tabIndex={active ? 0 : -1} onClick={() => onPick(n)} aria-label={tr("pdf.pageN", { n })}>
       <canvas ref={canvas} />
       <span className="small">{n}</span>
     </button>
@@ -639,10 +643,11 @@ function OutlineItem({ node, depth, link }: { node: OutlineNode; depth: number; 
 }
 
 function Outline({ pdf, link }: { pdf: PDFDocumentProxy; link: Ctx["link"] }) {
+  const tr = useT();
   const [items, setItems] = useState<OutlineNode[] | null | undefined>(undefined);
   useEffect(() => { let a = true; void pdf.getOutline().then((o) => { if (a) setItems(o as OutlineNode[] | null); }).catch(() => a && setItems(null)); return () => { a = false; }; }, [pdf]);
   if (items === undefined) return <Loading variant="row" />;
-  if (!items?.length) return <div className="muted pdf-side-empty">Tài liệu không có mục lục.</div>;
+  if (!items?.length) return <div className="muted pdf-side-empty">{tr("pdf.noOutline")}</div>;
   return (
     <div className="pdf-outline" onKeyDown={(e) => listNav(e, { row: ".pdf-outline-row" })}>
       {items.map((n, i) => <OutlineItem key={i} node={n} depth={0} link={link} />)}
@@ -653,44 +658,41 @@ function Outline({ pdf, link }: { pdf: PDFDocumentProxy; link: Ctx["link"] }) {
 /* ───────────────── Danh sách chữ ký (thẻ, lời lẽ đời thường) ───────────────── */
 
 function SigList({ verify, verifying, onPick, onOpen }: { verify: VerifyOut | null; verifying: boolean; onPick: (s: SigOut) => void; onOpen: (s: SigOut) => void }) {
-  if (!verify) return verifying ? <Loading variant="row" label="Đang kiểm chữ ký…" /> : null;
+  const tr = useT();
+  if (!verify) return verifying ? <Loading variant="row" label={tr("pdf.verifying")} /> : null;
   if (!verify.signatures.length)
-    return <div className="muted pdf-side-empty">{verify.error ? `Không đọc được chữ ký: ${verify.error}` : "Tài liệu này không có chữ ký số."}</div>;
+    return <div className="muted pdf-side-empty">{verify.error ? tr("pdf.sigReadFailed", { error: verify.error }) : tr("pdf.noSigs")}</div>;
   const anyUntrusted = verify.signatures.some((s) => s.status === "unknown" && !s.unsafeChanges && !s.weakHash);
   const allOk = !verify.signatures.some(sigWarn);
   return (
     <div className="pdf-sig-list" onKeyDown={(e) => listNav(e, { row: ".sig-card", select: true })}>
-      <div className="pdf-side-title">Chữ ký trong file ({verify.signatures.length})</div>
+      <div className="pdf-side-title">{tr("pdf.sigsInFile", { count: verify.signatures.length })}</div>
       {verify.signatures.map((s, i) => {
         const provider = providerOf(s);
         const lv = s.status === "invalid" ? "bad" : sigWarn(s) ? "warn" : "ok";
         return (
-          <div key={s.field + i} className={`sig-card ${lv}`} tabIndex={0} title="Bấm để nhảy tới chỗ ký; bấm đúp để xem chi tiết"
+          <div key={s.field + i} className={`sig-card ${lv}`} tabIndex={0} title={tr("pdf.sigCardTitle")}
             onClick={() => onPick(s)} onDoubleClick={() => onOpen(s)}
             onKeyDown={(e) => rowKey(e, { Enter: () => onOpen(s) })}>
             <div className="sig-card-head">
               <SigIcon status={s.status} warn={!!s.unsafeChanges} />
-              <b className="ellipsis">{s.kind === "timestamp" ? "Dấu thời gian tài liệu" : s.signer ?? s.field}</b>
+              <b className="ellipsis">{s.kind === "timestamp" ? tr("pdf.docTimestamp") : s.signer ?? s.field}</b>
             </div>
             <div className="sig-card-state">{sigStateText(s)}</div>
             <div className="sig-card-lines">
-              <div>Ký lúc {fmtTime(s.timeUsed)}</div>
-              {provider && <div>Nhà cung cấp: {provider}</div>}
-              {s.reason && <div>Lý do: {s.reason}</div>}
-              {s.location && <div>Nơi ký: {s.location}</div>}
-              {s.tsTime != null && s.kind !== "timestamp" && <div>{s.tsVerified ? "Có dấu thời gian" : "Có dấu thời gian (chưa kiểm được)"}</div>}
-              {s.modifiedAfter && !s.unsafeChanges && <div><FileClock className="inline-ic" />Có cập nhật sau khi ký (không đổi nội dung)</div>}
+              <div>{tr("pdf.signedAt", { time: fmtTime(s.timeUsed) })}</div>
+              {provider && <div>{tr("pdf.provider", { name: provider })}</div>}
+              {s.reason && <div>{tr("pdf.reason", { text: s.reason })}</div>}
+              {s.location && <div>{tr("pdf.location", { text: s.location })}</div>}
+              {s.tsTime != null && s.kind !== "timestamp" && <div>{tr(s.tsVerified ? "pdf.hasTs" : "pdf.hasTsUnchecked")}</div>}
+              {s.modifiedAfter && !s.unsafeChanges && <div><FileClock className="inline-ic" />{tr("pdf.updatedAfter")}</div>}
             </div>
-            <button className="link-btn small" onClick={(e) => { e.stopPropagation(); onOpen(s); }}><Info />Xem chi tiết</button>
+            <button className="link-btn small" onClick={(e) => { e.stopPropagation(); onOpen(s); }}><Info />{tr("pdf.details")}</button>
           </div>
         );
       })}
       <div className="muted small pdf-sig-tip">
-        {allOk
-          ? "Không thấy vấn đề gì với các chữ ký."
-          : anyUntrusted
-            ? "Chữ ký báo vàng \"chưa tin cậy\": bấm Xem chi tiết, kiểm tra thông tin người ký rồi chọn Tin cậy nhà cung cấp nếu bạn biết nhà cung cấp này."
-            : "Bấm Xem chi tiết để biết lý do."}
+        {tr(allOk ? "pdf.tipAllOk" : anyUntrusted ? "pdf.tipUntrusted" : "pdf.tipWhy")}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { FileKind } from "./nav";
+import { locale, t, type TKey, type TParams } from "./lang";
 
 /** File mở gần đây (dùng chung PDF + Word) — hiện ở Trang chủ. */
 export interface Recent { path: string; name: string; kind: FileKind; ts: number }
@@ -28,12 +29,12 @@ export const clearRecent = () => save([]);
 export const useRecent = () =>
   useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, () => list);
 
-/** "Hôm nay", "Hôm qua", "3 ngày trước", hoặc ngày. */
-export function when(ts: number) {
-  const day = (t: number) => Math.floor((t - new Date(t).getTimezoneOffset() * 60000) / 86400000);
+/** "Hôm nay", "Hôm qua", "3 ngày trước", hoặc ngày. Trong component truyền `tr` của useT (đổi ngôn ngữ là vẽ lại). */
+export function when(ts: number, tr: (key: TKey, params?: TParams) => string = t) {
+  const day = (x: number) => Math.floor((x - new Date(x).getTimezoneOffset() * 60000) / 86400000);
   const d = day(Date.now()) - day(ts);
-  if (d <= 0) return "Hôm nay";
-  if (d === 1) return "Hôm qua";
-  if (d < 7) return `${d} ngày trước`;
-  return new Date(ts).toLocaleDateString("vi-VN");
+  if (d <= 0) return tr("common.today");
+  if (d === 1) return tr("common.yesterday");
+  if (d < 7) return tr("common.daysAgo", { n: d });
+  return new Date(ts).toLocaleDateString(locale());
 }

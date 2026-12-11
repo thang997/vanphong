@@ -12,7 +12,7 @@
   padding: 6px 6px 6px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0;
   color: var(--muted); cursor: pointer; font-size: 13px; margin-bottom: -1px;
 }
-.pdf-tabbtn:hover { background: #eceef1; color: var(--text); }
+.pdf-tabbtn:hover { background: var(--hover); color: var(--text); }
 .pdf-tabbtn.on { background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600; }
 .pdf-tabbtn > svg.lucide { color: var(--pdf); width: 15px; height: 15px; }
 .pdf-tabbtn .icon-btn { padding: 2px; }
@@ -40,8 +40,8 @@
 .pdf-page-input { width: 44px; text-align: center; padding: 3px 4px !important; border-radius: 6px !important; }
 .pdf-page-total { margin: 0 4px 0 2px; min-width: 30px; font-size: 13px; }
 .pdf-zoom .picker-btn { border: 0; background: transparent; padding: 4px 6px; font-size: 13px; }
-.pdf-zoom .picker-btn:hover:not(:disabled) { background: #eceef1; border: 0; }
-.pdf-top button.ghost { padding: 6px 10px; color: #3b4250; }
+.pdf-zoom .picker-btn:hover:not(:disabled) { background: var(--hover); border: 0; }
+.pdf-top button.ghost { padding: 6px 10px; color: var(--text-2); }
 .pdf-top button.ghost.on { background: var(--danger-soft); color: var(--danger); }
 .pdf-top button.icon-btn.on { background: var(--accent-soft); color: var(--accent); }
 .pdf-top-sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
@@ -66,7 +66,7 @@
 /* ── Dải thông báo ── */
 .pdf-sig-banner { font-size: 14.5px; padding: 12px 16px; }
 .pdf-sig-banner > svg.lucide { width: 22px; height: 22px; }
-.pdf-sig-banner button { background: rgba(255, 255, 255, 0.75); }
+.pdf-sig-banner button { background: var(--banner-btn); }
 .pdf-banner { font-size: 13.5px; }
 .pdf-banner button { padding: 4px 10px; }
 .banner-hint { font-weight: 400; font-size: 13px; opacity: 0.92; margin-top: 2px; }
@@ -75,15 +75,16 @@
 /* ── Thân: tài liệu + bảng bên phải ── */
 .pdf-body { flex: 1; min-height: 0; display: flex; }
 .pdf-stage { position: relative; flex: 1; min-width: 0; }
-.pdf-scroll { position: absolute; inset: 0; overflow: auto; background: #e6e8ec; }
+.pdf-scroll { position: absolute; inset: 0; overflow: auto; background: var(--canvas); }
 .pdf-scroll:focus { outline: none; }
 .pdf-scroll .pdfViewer { padding: 14px 0 24px; }
-.pdf-scroll .pdfViewer .page { box-shadow: 0 2px 10px rgba(16, 24, 40, 0.18); border-radius: 2px; }
+/* Trang PDF luôn trắng như giấy (cả theme tối). */
+.pdf-scroll .pdfViewer .page { box-shadow: var(--page-shadow); border-radius: 2px; background-color: #fff; }
 /* pdf.js tính kích thước trang theo content-box (viền 9px nằm NGOÀI). App đặt * { box-sizing: border-box } → canvas bị
    ép hẹp 18px → trình duyệt co ảnh → chữ mờ. Trả trang về content-box để canvas hiển thị đúng 1:1. */
 .pdfViewer .page, .pdfViewer .page .canvasWrapper { box-sizing: content-box; }
 
-.pdf-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(245, 246, 248, 0.82); z-index: 3; }
+.pdf-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: var(--overlay); z-index: 3; }
 .pdf-error { max-width: 560px; }
 .pdf-password { width: 360px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .pdf-password-title { display: flex; align-items: center; gap: 8px; font-weight: 650; }
@@ -96,6 +97,10 @@
 .pdf-side-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border); }
 .pdf-side-head .seg > button { padding: 5px 8px; gap: 5px; }
 .pdf-side-head .seg svg.lucide { width: 15px; height: 15px; }
+/* Bảng bên hẹp (nhãn tiếng Anh dài hơn) → bỏ icon của 3 thẻ để nút đóng không bị đẩy ra ngoài. */
+.pdf-side { container-type: inline-size; overflow: hidden; }
+.pdf-side-head .seg { min-width: 0; }
+@container (max-width: 340px) { .pdf-side-head .seg > button > svg.lucide { display: none; } }
 .pdf-count { font-size: 11px; background: var(--border); border-radius: 2em; padding: 0 6px; font-weight: 600; }
 .pdf-side-body { flex: 1; min-height: 0; overflow: auto; }
 .pdf-side-empty { padding: 16px 14px; font-size: 13.5px; }
@@ -109,9 +114,9 @@
 }
 .sig-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
 .sig-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.sig-card.ok { background: #f6fef8; border-color: #c6ecd1; }
-.sig-card.warn { background: #fffbef; border-color: #f2dfa5; }
-.sig-card.bad { background: #fff6f6; border-color: #f5c2c5; }
+.sig-card.ok { background: var(--ok-tint); border-color: var(--ok-border); }
+.sig-card.warn { background: var(--warn-tint); border-color: var(--warn-border); }
+.sig-card.bad { background: var(--danger-tint); border-color: var(--danger-border); }
 .sig-card-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; font-size: 14px; }
 .sig-card-state { font-size: 13px; font-weight: 600; }
 .sig-card.ok .sig-card-state { color: var(--ok); }
@@ -128,7 +133,7 @@ svg.sig-ic.invalid { color: var(--danger); }
 /* Thumbnail */
 .pdf-thumbs { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 6px; }
 .pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 2px solid transparent; background: none; border-radius: 8px; color: var(--muted); }
-.pdf-thumb canvas { width: 140px; height: auto; aspect-ratio: var(--thumb-ar, 1 / 1.4142); background: #fff; box-shadow: 0 1px 4px rgba(16, 24, 40, 0.2); }
+.pdf-thumb canvas { width: 140px; height: auto; aspect-ratio: var(--thumb-ar, 1 / 1.4142); background: #fff; box-shadow: var(--page-shadow); }
 .pdf-thumb:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
 .pdf-thumb.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
@@ -146,11 +151,11 @@ svg.sig-ic.invalid { color: var(--danger); }
 .sig-checks { display: flex; flex-direction: column; gap: 8px; }
 .sig-check { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); line-height: 1.5; }
 .sig-check > svg.lucide { flex: 0 0 auto; margin-top: 2px; }
-.sig-check.ok { background: #f6fef8; border-color: #c6ecd1; }
+.sig-check.ok { background: var(--ok-tint); border-color: var(--ok-border); }
 .sig-check.ok > svg.lucide { color: var(--ok); }
-.sig-check.warn { background: #fffbef; border-color: #f2dfa5; }
+.sig-check.warn { background: var(--warn-tint); border-color: var(--warn-border); }
 .sig-check.warn > svg.lucide { color: var(--warn); }
-.sig-check.bad { background: #fff6f6; border-color: #f5c2c5; }
+.sig-check.bad { background: var(--danger-tint); border-color: var(--danger-border); }
 .sig-check.bad > svg.lucide { color: var(--danger); }
 .sig-check.info > svg.lucide { color: var(--muted); }
 .sig-trust-cta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
@@ -165,8 +170,8 @@ svg.sig-ic.invalid { color: var(--danger); }
 .cert-role { color: var(--muted); font-size: 12px; min-width: 92px; }
 .cert-name { flex: 1; min-width: 0; font-weight: 600; }
 .cert-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; padding: 1px 8px; border-radius: 2em; border: 1px solid var(--border); }
-.cert-tag.ok { color: var(--ok); background: var(--ok-soft); border-color: #aceebb; }
-.cert-tag.warn { color: var(--warn); background: var(--warn-soft); border-color: #f2d58a; }
+.cert-tag.ok { color: var(--ok-text); background: var(--ok-soft); border-color: var(--ok-border); }
+.cert-tag.warn { color: var(--warn-text); background: var(--warn-soft); border-color: var(--warn-border); }
 .cert-body { padding: 6px 14px 12px 34px; display: flex; flex-direction: column; gap: 12px; }
 .sig-issues summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .sig-issues ul { margin: 6px 0 0; padding-left: 18px; }
@@ -187,17 +192,17 @@ button.icon-btn.danger:hover:not(:disabled) { color: var(--danger); background: 
 .pdf-hero p { margin: 0 0 14px; }
 .pdf-hero-tip { margin-top: 12px; }
 .pdf-card-title { display: inline-flex; align-items: center; gap: 8px; }
-.pdf-card-title svg.lucide { color: #d4a72c; }
+.pdf-card-title svg.lucide { color: var(--star); }
 .pdf-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .pdf-default-ok { color: var(--ok); font-weight: 600; }
-.pdf-guide { background: var(--accent-soft); border: 1px solid #c9d6f2; border-radius: var(--radius-sm); padding: 12px 14px; font-size: 13.5px; }
+.pdf-guide { background: var(--accent-soft); border: 1px solid var(--info-border); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 13.5px; }
 .pdf-guide ol { margin: 8px 0; padding-left: 22px; line-height: 1.6; }
 .pdf-dev-note { display: flex; gap: 8px; align-items: flex-start; color: var(--warn); }
 
 /* ── Che thông tin (Redact.tsx): thanh công cụ + lớp khung xem trước (KHÔNG ghi vào file) ── */
 .pdf-redact-bar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 0 0 auto; padding: 8px 12px;
-  background: #fff7f7; border-bottom: 1px solid #f5c2c5;
+  background: var(--danger-tint); border-bottom: 1px solid var(--danger-border);
 }
 .pdf-redact-title { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; color: var(--danger); }
 .pdf-redact-busy { display: inline-flex; align-items: center; gap: 7px; }
@@ -207,9 +212,9 @@ button.icon-btn.danger:hover:not(:disabled) { color: var(--danger); background: 
 .pdf-redact-mark.drawing { border-style: solid; }
 .pdf-redact-x {
   position: absolute; top: -10px; right: -10px; width: 20px; height: 20px; padding: 0; border-radius: 50%;
-  display: none; align-items: center; justify-content: center; background: var(--danger); color: #fff; border: 0; pointer-events: auto;
+  display: none; align-items: center; justify-content: center; background: var(--danger-solid); color: var(--on-solid); border: 0; pointer-events: auto;
 }
-.pdf-redact-x:hover:not(:disabled) { background: #a40e26; border: 0; }
+.pdf-redact-x:hover:not(:disabled) { background: var(--danger-solid-hover); border: 0; }
 .pdf-redact-x svg.lucide { width: 12px; height: 12px; }
 .pdf-redact-mark:hover .pdf-redact-x { display: inline-flex; }
 

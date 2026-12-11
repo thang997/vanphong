@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { addRecent, baseName } from "../../store/recent";
+import { t } from "../../store/lang";
 import {
   analyze, closeDoc, DEFAULT_PROFILE, errText, fileToBase64, saveReviewed,
   type Profile, type Report, type SaveResult, type Source,
@@ -156,14 +157,14 @@ export async function saveDoc(key: string) {
   if (!d?.report || d.saving) return;
   const { save } = await import("@tauri-apps/plugin-dialog");
   const out = await save({
-    title: "Lưu bản đã soát",
+    title: t("review.saveReviewed"),
     defaultPath: suggestedOut(d),
     filters: [{ name: "Word", extensions: ["docx"] }],
   });
   if (!out) return;
   const target = /\.docx$/i.test(out) ? out : `${out}.docx`;
   if (d.path && target.toLowerCase() === d.path.toLowerCase()) {
-    patch(key, { saveError: "Không lưu đè lên file gốc — hãy chọn tên file khác.", saved: undefined });
+    patch(key, { saveError: t("review.noOverwrite"), saved: undefined });
     return;
   }
   const accept = Object.entries(d.decisions).filter(([, v]) => v === "fix").map(([k]) => k);

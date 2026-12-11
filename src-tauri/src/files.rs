@@ -106,6 +106,72 @@ pub fn save_text_file(path: String, content: String) -> Result<(), String> {
     std::fs::write(&path, content).map_err(|e| format!("Không ghi được {path}: {e}"))
 }
 
+/// Màu nền cửa sổ theo theme (khớp `--bg` trong styles.css).
+fn theme_bg(dark: bool) -> tauri::window::Color {
+    if dark { tauri::window::Color(0x16, 0x19, 0x1f, 255) } else { tauri::window::Color(0xf5, 0xf6, 0xf8, 255) }
+}
+
+fn theme_file() -> std::path::PathBuf {
+    crate::pdf::data_dir().join("theme")
+}
+
+/// Lúc mở app (setup): áp theme đã lưu vào cửa sổ trước khi trang kịp vẽ → theme tối không nháy nền sáng.
+pub fn apply_saved_theme(app: &tauri::AppHandle) {
+    let dark = std::fs::read_to_string(theme_file()).map(|s| s.trim() == "dark").unwrap_or(false);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_background_color(Some(theme_bg(dark)));
+        if dark {
+            let _ = w.set_theme(Some(tauri::Theme::Dark));
+        }
+    }
+}
+
+/// UI đổi theme (Sáng / Tối / Theo Windows → theme thật): đổi màu nền cửa sổ + nhớ cho lần mở sau.
+#[tauri::command]
+pub fn ui_theme_set(window: tauri::WebviewWindow, theme: String) {
+    let dark = theme == "dark";
+    let _ = window.set_background_color(Some(theme_bg(dark)));
+    let f = theme_file();
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(f, if dark { "dark" } else { "light" });
+}
+
+/// Xuất cấu hình (Cài đặt → Dữ liệu): Rust tự mở hộp thoại Lưu rồi ghi nội dung. Trả đường dẫn, None nếu huỷ.
+#[tauri::command]
+pub async fn config_export(app: tauri::AppHandle, content: String, file_name: String, title: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let name: String = file_name.chars().filter(|c| c.is_alphanumeric() || "-_.".contains(*c)).collect();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title(title)
+            .set_file_name(if name.is_empty() { "vanphong-cai-dat.json".into() } else { name })
+            .add_filter("JSON", &["json"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(p) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    std::fs::write(&p, content).map_err(|e| format!("Không ghi được {}: {e}", p.display()))?;
+    Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+/// Nhập cấu hình: hỏi file JSON rồi trả nội dung (≤ 50 MB). None nếu huỷ.
+#[tauri::command]
+pub async fn config_import(app: tauri::AppHandle, title: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_title(title).add_filter("JSON", &["json"]).blocking_pick_file())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(p) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    if std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0) > 50 << 20 {
+        return Err("File quá lớn".into());
+    }
+    std::fs::read_to_string(&p).map(Some).map_err(|e| format!("Không đọc được {}: {e}", p.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useT } from "../store/lang";
 
 /** Modal trên cùng (mở sau) — Esc chỉ đóng modal này, không đóng cả modal bên dưới. */
 const isTopmost = (el: HTMLElement | null) => {
@@ -18,6 +19,7 @@ export function Modal({ title, onClose, children, width = 560 }: {
   children: ReactNode;
   width?: number;
 }) {
+  const tr = useT();
   const boxRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -54,7 +56,7 @@ export function Modal({ title, onClose, children, width = 560 }: {
         style={{ width }} onMouseDown={(e) => e.stopPropagation()} onKeyDown={trapTab}>
         <div className="modal-head">
           <span className="grow" id={titleId}>{title}</span>
-          <button className="icon-btn" title="Đóng (Esc)" aria-label="Đóng" onClick={onClose}><X /></button>
+          <button className="icon-btn" title={tr("common.closeEsc")} aria-label={tr("common.close")} onClick={onClose}><X /></button>
         </div>
         <div className="modal-body">{children}</div>
       </div>

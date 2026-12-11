@@ -6,6 +6,7 @@ import { confirmDialog } from "../../ui/confirm";
 import { pdfApi, type RedactResult } from "./api";
 import type { viewerLib } from "./pdfjs";
 import type { PdfDoc } from "./store";
+import { t, useT, type TKey } from "../../store/lang";
 
 /**
  * "Che thông tin" = xoá THẬT nội dung PDF (redaction) bằng MuPDF chạy riêng (`src-tauri/src/pdfedit.rs` + `pdf_redact.js`):
@@ -62,6 +63,7 @@ export function RedactLayer({ scroll, viewer, marks, tool, version, onAdd, onRem
   onAdd: (m: RedactMark[]) => void;
   onRemove: (id: number) => void;
 }) {
+  const tr = useT();
   const layer = useRef<HTMLDivElement>(null);
   const [, setTick] = useState(0);
   const [drag, setDrag] = useState<{ n: number; x0: number; y0: number; x1: number; y1: number; page: DOMRect } | null>(null);
@@ -153,7 +155,7 @@ export function RedactLayer({ scroll, viewer, marks, tool, version, onAdd, onRem
         const b = box(m);
         return b ? (
           <div key={m.id} className="pdf-redact-mark" style={b}>
-            <button className="pdf-redact-x" title="Bỏ vùng này" aria-label="Bỏ vùng này" onPointerDown={(e) => e.stopPropagation()} onClick={() => onRemove(m.id)}><X /></button>
+            <button className="pdf-redact-x" title={tr("redact.removeArea")} aria-label={tr("redact.removeArea")} onPointerDown={(e) => e.stopPropagation()} onClick={() => onRemove(m.id)}><X /></button>
           </div>
         ) : null;
       })}
@@ -171,32 +173,32 @@ const fmtMB = (b: number) => `${Math.round(b / 1048576)} MB`;
 /** Áp dụng: hỏi (chữ ký số), tải MuPDF lần đầu, chọn nơi lưu, chạy, trả kết quả kiểm lại. null = huỷ. */
 export async function applyRedaction(doc: PdfDoc, marks: RedactMark[], imageMethod: ImageMethod, lineArt: boolean, signed: boolean, onBusy: (s: string) => void): Promise<RedactOutcome | null> {
   if (signed && !(await confirmDialog({
-    title: "PDF này có chữ ký số",
-    message: "Che thông tin là sửa tài liệu nên chữ ký số sẽ không còn hợp lệ trong file mới (file gốc vẫn giữ nguyên). Tiếp tục?",
-    confirmLabel: "Tiếp tục",
+    title: t("redact.signedTitle"),
+    message: t("redact.signedMsg"),
+    confirmLabel: t("redact.continue"),
     icon: <EyeOff />,
     danger: true,
   }))) return null;
   const st = await pdfApi.toolStatus();
-  if (!st.supported) throw new Error("Che thông tin hiện chỉ có trên Windows 64-bit.");
+  if (!st.supported) throw new Error(t("redact.unsupported"));
   if (!st.installed) {
     if (!(await confirmDialog({
-      title: "Tải công cụ che thông tin",
-      message: `Lần đầu dùng cần tải công cụ MuPDF (Artifex, giấy phép AGPL — chạy như chương trình riêng). Chỉ tải một lần, khoảng ${fmtMB(st.size)}, có kiểm tra file tải về. Tải ngay?`,
-      confirmLabel: "Tải",
+      title: t("redact.dlTitle"),
+      message: t("redact.dlMsg", { size: fmtMB(st.size) }),
+      confirmLabel: t("redact.download"),
       danger: false,
     }))) return null;
-    onBusy(`Đang tải công cụ 0 MB / ${fmtMB(st.size)}…`);
-    await pdfApi.downloadTool(`pdf-dl-${Date.now()}`, (d, total) => onBusy(`Đang tải công cụ ${fmtMB(d)} / ${fmtMB(total)}…`));
+    onBusy(t("redact.downloading", { done: "0 MB", total: fmtMB(st.size) }));
+    await pdfApi.downloadTool(`pdf-dl-${Date.now()}`, (d, total) => onBusy(t("redact.downloading", { done: fmtMB(d), total: fmtMB(total) })));
   }
   const stem = doc.name.replace(/\.pdf$/i, "");
   const dir = doc.path ? doc.path.slice(0, Math.max(doc.path.lastIndexOf("\\"), doc.path.lastIndexOf("/")) + 1) : "";
   const { save } = await import("@tauri-apps/plugin-dialog");
-  const out = await save({ title: "Lưu bản PDF đã che thông tin", defaultPath: `${dir}${stem}-da-che.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  const out = await save({ title: t("redact.saveTitle"), defaultPath: `${dir}${stem}-da-che.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (typeof out !== "string") return null;
   // Không bao giờ ghi đè file gốc.
-  if (doc.path && out.toLowerCase() === doc.path.toLowerCase()) throw new Error("Hãy lưu thành file mới — không ghi đè lên file gốc.");
-  onBusy("Đang che thông tin…");
+  if (doc.path && out.toLowerCase() === doc.path.toLowerCase()) throw new Error(t("redact.noOverwrite"));
+  onBusy(t("redact.working"));
   const input = doc.path || (await pdfApi.tempBytes(doc.bytes ?? new Uint8Array()));
   const r: RedactResult = await pdfApi.redact({
     id: `pdf-redact-${Date.now()}`, input, output: out, imageMethod, lineArt,
@@ -214,10 +216,10 @@ export async function applyRedaction(doc: PdfDoc, marks: RedactMark[], imageMeth
   };
 }
 
-const IMG: { id: ImageMethod; label: string }[] = [
-  { id: "remove", label: "Xoá hẳn ảnh chạm vùng" },
-  { id: "pixels", label: "Chỉ xoá phần ảnh trong vùng" },
-  { id: "none", label: "Giữ ảnh" },
+const IMG: { id: ImageMethod; label: TKey }[] = [
+  { id: "remove", label: "redact.imgRemove" },
+  { id: "pixels", label: "redact.imgPixels" },
+  { id: "none", label: "redact.imgKeep" },
 ];
 
 /** Thanh công cụ của chế độ Che thông tin (dưới thanh trên cùng). */
@@ -235,27 +237,28 @@ export function RedactBar({ count, tool, setTool, imageMethod, setImageMethod, l
   onApply: () => void;
   onClose: () => void;
 }) {
+  const tr = useT();
   const onKey = useCallback((e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !(e.target as HTMLElement)?.closest?.("input, textarea")) { e.preventDefault(); onUndo(); }
   }, [onUndo]);
   useEffect(() => { window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [onKey]);
   return (
-    <div className="pdf-redact-bar" role="toolbar" aria-label="Che thông tin">
-      <span className="pdf-redact-title"><EyeOff />Che thông tin</span>
-      <div className="seg" role="radiogroup" aria-label="Cách chọn vùng">
-        <button role="radio" aria-checked={tool === "box"} className={tool === "box" ? "on" : ""} title="Kéo khung quanh chữ / ảnh cần che" onClick={() => setTool("box")}><SquareDashed />Kéo khung</button>
-        <button role="radio" aria-checked={tool === "text"} className={tool === "text" ? "on" : ""} title="Bôi đen chữ bằng chuột; mỗi dòng bôi đen thành một vùng cần che" onClick={() => setTool("text")}><TextCursor />Bôi đen chữ</button>
+    <div className="pdf-redact-bar" role="toolbar" aria-label={tr("pdf.redact")}>
+      <span className="pdf-redact-title"><EyeOff />{tr("pdf.redact")}</span>
+      <div className="seg" role="radiogroup" aria-label={tr("redact.toolGroup")}>
+        <button role="radio" aria-checked={tool === "box"} className={tool === "box" ? "on" : ""} title={tr("redact.boxTitle")} onClick={() => setTool("box")}><SquareDashed />{tr("redact.box")}</button>
+        <button role="radio" aria-checked={tool === "text"} className={tool === "text" ? "on" : ""} title={tr("redact.textTitle")} onClick={() => setTool("text")}><TextCursor />{tr("redact.text")}</button>
       </div>
-      <span className="muted small">Ảnh:</span>
-      <Picker label={IMG.find((x) => x.id === imageMethod)?.label ?? ""} title="Cách xử lý ảnh trong vùng" items={IMG.map((x) => ({ id: x.id, label: x.label, selected: x.id === imageMethod }))} onPick={(id) => setImageMethod(id as ImageMethod)} />
-      <label className="check small" title="Xoá cả đường kẻ / hình (kể cả chữ đã chuyển thành hình) nằm gọn trong vùng"><input type="checkbox" checked={lineArt} onChange={(e) => setLineArt(e.target.checked)} />Cả hình vẽ</label>
+      <span className="muted small">{tr("redact.images")}</span>
+      <Picker label={tr(IMG.find((x) => x.id === imageMethod)?.label ?? "redact.imgRemove")} title={tr("redact.imagesTitle")} items={IMG.map((x) => ({ id: x.id, label: tr(x.label), selected: x.id === imageMethod }))} onPick={(id) => setImageMethod(id as ImageMethod)} />
+      <label className="check small" title={tr("redact.lineArtTitle")}><input type="checkbox" checked={lineArt} onChange={(e) => setLineArt(e.target.checked)} />{tr("redact.lineArt")}</label>
       <span className="grow" />
-      {busy ? <span className="muted small pdf-redact-busy"><Spinner />{busy}</span> : <span className="muted small">{count ? `Đã chọn ${count} vùng` : "Chưa chọn vùng nào"}</span>}
-      <button className="icon-btn" title="Bỏ vùng vừa chọn (Ctrl+Z)" aria-label="Bỏ vùng vừa chọn" disabled={!count || !!busy} onClick={onUndo}><Undo2 /></button>
-      <button className="icon-btn" title="Bỏ hết các vùng" aria-label="Bỏ hết các vùng" disabled={!count || !!busy} onClick={onClear}><Trash2 /></button>
+      {busy ? <span className="muted small pdf-redact-busy"><Spinner />{busy}</span> : <span className="muted small">{count ? tr("redact.selected", { count }) : tr("redact.noneSelected")}</span>}
+      <button className="icon-btn" title={tr("redact.undoTitle")} aria-label={tr("redact.undo")} disabled={!count || !!busy} onClick={onUndo}><Undo2 /></button>
+      <button className="icon-btn" title={tr("redact.clear")} aria-label={tr("redact.clear")} disabled={!count || !!busy} onClick={onClear}><Trash2 /></button>
       <button className="danger primary" disabled={!count || !!busy} onClick={onApply}
-        title="Xoá hẳn nội dung đã chọn khỏi dữ liệu của file rồi lưu thành PDF mới (file gốc giữ nguyên). Khung đỏ chỉ để xem trước — không có gì được vẽ đè lên trang."><EyeOff />Che vĩnh viễn và lưu…</button>
-      <button className="icon-btn" title="Thoát chế độ che thông tin" aria-label="Thoát chế độ che thông tin" disabled={!!busy} onClick={onClose}><X /></button>
+        title={tr("redact.applyTitle")}><EyeOff />{tr("redact.apply")}</button>
+      <button className="icon-btn" title={tr("redact.exit")} aria-label={tr("redact.exit")} disabled={!!busy} onClick={onClose}><X /></button>
     </div>
   );
 }

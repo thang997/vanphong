@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getLang, t } from "../../store/lang";
 
 /** Mẫu định dạng — khớp `docx::format::Profile` phía Rust. */
 export interface Profile {
@@ -89,22 +90,28 @@ export function fileToBase64(f: File): Promise<string> {
       const s = String(r.result ?? "");
       resolve(s.slice(s.indexOf(",") + 1));
     };
-    r.onerror = () => reject(r.error ?? new Error("Không đọc được file"));
+    r.onerror = () => reject(r.error ?? new Error(t("common.readFailed")));
     r.readAsDataURL(f);
   });
 }
 
-/** 1.15 → "1,15" */
-export const vn = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
+/** 1.15 → "1,15" (tiếng Việt) / "1.15" (tiếng Anh). */
+export const vn = (n: number) => {
+  const s = String(Math.round(n * 100) / 100);
+  return getLang() === "vi" ? s.replace(".", ",") : s;
+};
+
+/** Tên mẫu để hiện: mẫu mặc định "Hợp đồng chung" hiện theo ngôn ngữ. */
+export const profileName = (p: Profile) => (p.name === DEFAULT_PROFILE.name ? t("review.defaultName") : p.name);
 
 export function profileLine(p: Profile) {
-  return `${p.paperA4 ? "A4" : "giữ khổ giấy"} · ${p.font} ${vn(p.size)}`;
+  return `${p.paperA4 ? "A4" : t("review.keepPaper")} · ${p.font} ${vn(p.size)}`;
 }
 
 export function profileSummary(p: Profile) {
-  const parts = [`Lề ${[p.marginTop, p.marginBottom, p.marginLeft, p.marginRight].map(vn).join("/")} mm`];
-  if (p.justify) parts.push("căn đều");
-  parts.push(p.lineSpacing > 0 ? `giãn dòng ${vn(p.lineSpacing)}` : "giữ giãn dòng");
+  const parts = [t("review.sumMargins", { m: [p.marginTop, p.marginBottom, p.marginLeft, p.marginRight].map(vn).join("/") })];
+  if (p.justify) parts.push(t("review.sumJustify"));
+  parts.push(p.lineSpacing > 0 ? t("review.sumSpacing", { n: vn(p.lineSpacing) }) : t("review.sumKeepSpacing"));
   return parts.join(" · ");
 }
 

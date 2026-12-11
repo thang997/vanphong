@@ -1,0 +1,121 @@
+import { createElement, Fragment, useSyncExternalStore, type ReactNode } from "react";
+import vi from "../locales/vi.json";
+
+/** Ngôn ngữ giao diện. Mặc định tiếng Việt (người dùng văn phòng). */
+export type Lang = "vi" | "en";
+export const LANGS: Lang[] = ["vi", "en"];
+
+const KEY = "vanphong.lang";
+
+function read(): Lang {
+  try {
+    return globalThis.localStorage?.getItem(KEY) === "en" ? "en" : "vi";
+  } catch {
+    return "vi";
+  }
+}
+
+let lang: Lang = read();
+const subs = new Set<() => void>();
+
+/** Đổi ngôn ngữ: nạp file JSON của ngôn ngữ đó (nếu chưa) rồi mới áp dụng → không nháy chữ. */
+export function setLang(l: Lang) {
+  void loadLang(l).then(() => applyLang(l));
+}
+
+function applyLang(l: Lang) {
+  lang = l;
+  try {
+    globalThis.localStorage?.setItem(KEY, l);
+  } catch {
+    /* hết chỗ — vẫn đổi trong phiên */
+  }
+  if (globalThis.document) document.documentElement.lang = l;
+  subs.forEach((f) => f());
+}
+
+export function getLang(): Lang {
+  return lang;
+}
+
+export function useLang(): Lang {
+  return useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, () => lang);
+}
+
+/** Mã vùng cho toLocaleString / Intl (ngày giờ, số). */
+export const locale = (l: Lang = lang) => (l === "en" ? "en-GB" : "vi-VN");
+
+/* ── Chuỗi giao diện: mỗi ngôn ngữ một file JSON ở src/locales/<lang>.json ──────────
+   Khoá dạng "<nhóm>.<tên>" (nhóm: common, nav, home, settings, update, keys, pdf, review…).
+   Biến chèn viết {tên} trong JSON, truyền qua params: tr("pdf.pageOf", { n, total }).
+   vi.json là gốc: kiểu TKey sinh từ nó → gõ sai/thiếu khoá là lỗi lúc build. */
+
+type Dict = typeof vi;
+type Leaf<T> = { [K in keyof T & string]: T[K] extends string ? K : `${K}.${Leaf<T[K]>}` }[keyof T & string];
+/** Mọi khoá hợp lệ (lấy từ vi.json). */
+export type TKey = Leaf<Dict>;
+export type TParams = Record<string, string | number | null | undefined>;
+
+/** vi.json nằm sẵn trong bundle (gốc + dự phòng); en.json tải lười khi cần. */
+const DICTS: Partial<Record<Lang, unknown>> = { vi };
+const LOADERS: Record<Lang, () => Promise<unknown>> = {
+  vi: async () => vi,
+  en: () => import("../locales/en.json").then((m) => m.default),
+};
+
+/** Nạp file ngôn ngữ (gọi một lần ở main.tsx trước khi render với ngôn ngữ đã lưu). */
+export async function loadLang(l: Lang = lang): Promise<void> {
+  if (DICTS[l]) return;
+  try { DICTS[l] = await LOADERS[l](); } catch { /* lỗi nạp → dùng tiếng Việt */ }
+}
+
+function lookup(dict: unknown, key: string): string | undefined {
+  let o: unknown = dict;
+  for (const part of key.split(".")) {
+    if (o == null || typeof o !== "object") return undefined;
+    o = (o as Record<string, unknown>)[part];
+  }
+  return typeof o === "string" ? o : undefined;
+}
+
+function translate(l: Lang, key: TKey, params?: TParams): string {
+  // Thiếu bản dịch → lùi về tiếng Việt → cuối cùng hiện chính khoá (dễ thấy để bổ sung).
+  const s = lookup(DICTS[l], key) ?? lookup(DICTS.vi, key) ?? key;
+  if (!params) return s;
+  return s.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k] ?? "") : m));
+}
+
+/** Chuỗi có phần tử React bên trong (chữ đậm…): JSON giữ chỗ {tên}, ở đây thay bằng node.
+ *  Dùng: rich(tr("review.x"), { name: <b>{n}</b> }) — tr KHÔNG truyền params để giữ nguyên {tên}. */
+export function rich(text: string, nodes: Record<string, ReactNode>): ReactNode {
+  const out: ReactNode[] = [];
+  let last = 0;
+  let i = 0;
+  for (const m of text.matchAll(/\{(\w+)\}/g)) {
+    if (!(m[1] in nodes)) continue;
+    out.push(text.slice(last, m.index));
+    out.push(createElement(Fragment, { key: i++ }, nodes[m[1]]));
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return createElement(Fragment, null, ...out);
+}
+
+/** Lấy chuỗi theo một ngôn ngữ cụ thể. */
+export function tIn(l: Lang, key: TKey, params?: TParams): string {
+  return translate(l, key, params);
+}
+
+/** Lấy chuỗi theo ngôn ngữ hiện tại. KHÔNG phản ứng (đọc lúc gọi) — dùng ngoài component. */
+export function t(key: TKey, params?: TParams): string {
+  return translate(lang, key, params);
+}
+
+/** Hook: trả về hàm dịch + tự re-render khi đổi ngôn ngữ. `const tr = useT();` rồi `tr("common.save")`. */
+export function useT(): (key: TKey, params?: TParams) => string {
+  return trFor(useLang());
+}
+
+/** Hàm dịch cố định theo ngôn ngữ → `tr` giữ nguyên tham chiếu giữa các lần render (không phá memo/deps). */
+const TR: Partial<Record<Lang, (key: TKey, params?: TParams) => string>> = {};
+const trFor = (l: Lang) => (TR[l] ??= (key, params) => translate(l, key, params));

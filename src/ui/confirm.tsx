@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import { Modal } from "./Modal";
+import { t, useT } from "../store/lang";
 
 interface Req {
   title: string;
@@ -28,9 +29,9 @@ export function confirmDialog(opts: {
     // Hộp cũ chưa trả lời → coi như huỷ.
     current?.resolve(false);
     current = {
-      title: opts.title ?? "Xác nhận",
+      title: opts.title ?? t("common.confirm"),
       message: opts.message,
-      confirmLabel: opts.confirmLabel ?? "Xoá",
+      confirmLabel: opts.confirmLabel ?? t("common.delete"),
       danger: opts.danger ?? true,
       icon: opts.icon,
       resolve,
@@ -48,13 +49,14 @@ function close(ok: boolean) {
 
 export function ConfirmHost() {
   const req = useSyncExternalStore((cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, () => current);
+  const tr = useT();
   if (!req) return null;
   return (
     <Modal title={req.title} width={460} onClose={() => close(false)}>
       <div className="confirm-body">
         <div className="confirm-msg">{req.message}</div>
         <div className="modal-actions">
-          <button onClick={() => close(false)}><X />Huỷ</button>
+          <button onClick={() => close(false)}><X />{tr("common.cancel")}</button>
           <button className={req.danger ? "danger primary" : "primary"} autoFocus onClick={() => close(true)}>
             {req.icon ?? (req.danger ? <Trash2 /> : <Check />)}{req.confirmLabel}
           </button>

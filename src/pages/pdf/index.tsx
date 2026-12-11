@@ -3,6 +3,7 @@ import { BadgeCheck, FileText, FolderOpen, Plus, Settings, Star, TriangleAlert, 
 import "./pdf.css";
 import { openDropped, registerDropper, registerOpener, useNav } from "../../store/nav";
 import { removeRecent, useRecent, when } from "../../store/recent";
+import { t, useT } from "../../store/lang";
 import { confirmDialog } from "../../ui/confirm";
 import { toast } from "../../ui/toast";
 import { Spinner } from "../../ui/Loading";
@@ -11,14 +12,15 @@ import { listNav, rowKey } from "../../ui/listNav";
 import { pdfApi, type DefaultStatus } from "./api";
 import { PdfTab } from "./PdfView";
 import { TrustManagerModal } from "./SigDetails";
-import { DEV_DEFAULT_NOTE, defaultDoneSeen, openDroppedFile, openPdfDialog, openPdfPath, setDefaultPdfApp, useDefaultFlow, useTabs, type PdfTabInfo } from "./store";
+import { defaultDoneSeen, openDroppedFile, openPdfDialog, openPdfPath, setDefaultPdfApp, useDefaultFlow, useTabs, type PdfTabInfo } from "./store";
 
 // Trang PDF nạp xong → nhận file từ khung chung (Trang chủ, Explorer, kéo-thả, file gần đây).
 registerOpener("pdf", openPdfPath);
-registerDropper("pdf", (f) => openDroppedFile(f).catch((e) => toast(`Không mở được ${f.name}`, "bad", String(e))));
+registerDropper("pdf", (f) => openDroppedFile(f).catch((e) => toast(t("pdf.openFailed", { name: f.name }), "bad", String(e))));
 
 /** Thẻ "App mở PDF mặc định" (Windows): đăng ký + hộp thoại chọn app của Windows + hướng dẫn khi Windows chưa lưu. */
 function DefaultCard() {
+  const tr = useT();
   const [st, setSt] = useState<DefaultStatus | null>(null);
   const flow = useDefaultFlow();
   const reload = () => void pdfApi.defaultStatus().then((s) => { setSt(s); if (s.isDefault) defaultDoneSeen(); }).catch(() => setSt(null));
@@ -34,39 +36,39 @@ function DefaultCard() {
     if (r) setSt(r); else reload();
   };
   const unregister = async () => {
-    if (!(await confirmDialog({ title: "Gỡ đăng ký app PDF", message: "Gỡ Văn Phòng khỏi danh sách app mở được file PDF?", confirmLabel: "Gỡ đăng ký", icon: <Unlink /> }))) return;
+    if (!(await confirmDialog({ title: tr("pdf.unregTitle"), message: tr("pdf.unregMsg"), confirmLabel: tr("pdf.unreg"), icon: <Unlink /> }))) return;
     try { await pdfApi.unregisterDefault(); reload(); }
-    catch (e) { toast("Không gỡ đăng ký được", "bad", String(e)); }
+    catch (e) { toast(tr("pdf.unregFailed"), "bad", String(e)); }
   };
   return (
     <div className="card pdf-card">
-      <div className="card-head"><span className="pdf-card-title"><Star />App mở PDF mặc định</span></div>
+      <div className="card-head"><span className="pdf-card-title"><Star />{tr("pdf.defaultApp")}</span></div>
       <div className="pdf-card-body">
         <div className={st.isDefault ? "pdf-default-ok" : "muted"}>
-          {st.isDefault ? "Văn Phòng đang là app mặc định mở file PDF." : st.registered ? "Đã đăng ký, nhưng app khác vẫn đang là mặc định cho file PDF." : "Văn Phòng chưa được đăng ký để mở file PDF."}
+          {tr(st.isDefault ? "pdf.isDefault" : st.registered ? "pdf.registeredNotDefault" : "pdf.notRegistered")}
         </div>
         <div className="pdf-row-wrap">
           {!st.isDefault && (
             <button className="primary" disabled={flow.busy} onClick={() => void register()}>
-              <Swap on={flow.busy} a={<><Spinner />Đang chờ hộp thoại Windows…</>} b={<><Star />Đặt làm app mở PDF mặc định</>} />
+              <Swap on={flow.busy} a={<><Spinner />{tr("pdf.waitingWindows")}</>} b={<><Star />{tr("pdf.setDefault")}</>} />
             </button>
           )}
-          {st.registered && <button onClick={() => void pdfApi.openSettings()}><Settings />Mở cài đặt app mặc định của Windows</button>}
-          {st.registered && <button onClick={() => void unregister()}><Unlink />Gỡ đăng ký</button>}
+          {st.registered && <button onClick={() => void pdfApi.openSettings()}><Settings />{tr("pdf.openWinSettings")}</button>}
+          {st.registered && <button onClick={() => void unregister()}><Unlink />{tr("pdf.unreg")}</button>}
         </div>
-        {!st.isDefault && !flow.guide && <div className="muted small">Bấm nút, rồi trong hộp thoại của Windows chọn Văn Phòng và tick "Always use this app to open .pdf files" (Luôn dùng app này).</div>}
+        {!st.isDefault && !flow.guide && <div className="muted small">{tr("pdf.defaultHint")}</div>}
         {!st.isDefault && flow.guide && (
           <div className="pdf-guide">
-            <b>Windows chưa lưu lựa chọn — làm tiếp trong Cài đặt (vừa mở):</b>
+            <b>{tr("pdf.guideTitle")}</b>
             <ol>
-              <li>Kéo xuống, bấm "Choose default apps by file type" (Chọn app mặc định theo loại file).</li>
-              <li>Tìm dòng .pdf, bấm vào app đang hiện bên cạnh (vd. Adobe Acrobat).</li>
-              <li>Chọn Văn Phòng trong danh sách.</li>
+              <li>{tr("pdf.guide1")}</li>
+              <li>{tr("pdf.guide2")}</li>
+              <li>{tr("pdf.guide3")}</li>
             </ol>
-            <div className="muted">Quay lại đây — thẻ này tự cập nhật. Biểu tượng file trong Explorer đổi sau vài giây.</div>
+            <div className="muted">{tr("pdf.guideBack")}</div>
           </div>
         )}
-        {st.dev && <div className="small pdf-dev-note"><TriangleAlert />{DEV_DEFAULT_NOTE}</div>}
+        {st.dev && <div className="small pdf-dev-note"><TriangleAlert />{tr("pdf.devNote")}</div>}
       </div>
     </div>
   );
@@ -74,6 +76,7 @@ function DefaultCard() {
 
 /** Màn hình trống (chưa mở file nào). */
 function Empty() {
+  const tr = useT();
   const recent = useRecent().filter((r) => r.kind === "pdf");
   const [trustOpen, setTrustOpen] = useState(false);
   const openRecent = (path: string) => void openPdfPath(path).catch(() => removeRecent(path));
@@ -83,18 +86,18 @@ function Empty() {
         <div className="card pdf-hero">
           <div className="task-ic pdf"><FileText /></div>
           <div className="grow">
-            <h2>Xem & kiểm chữ ký PDF</h2>
-            <p className="muted">Mở file PDF để xem, kiểm tra chữ ký số có hợp lệ không, in hoặc che thông tin nhạy cảm.</p>
+            <h2>{tr("home.pdfTitle")}</h2>
+            <p className="muted">{tr("pdf.emptyDesc")}</p>
             <div className="pdf-row-wrap">
-              <button className="primary" onClick={() => void openPdfDialog()}><FolderOpen />Mở file PDF</button>
-              <button onClick={() => setTrustOpen(true)}><BadgeCheck />Quản lý chứng thư tin cậy</button>
+              <button className="primary" onClick={() => void openPdfDialog()}><FolderOpen />{tr("home.openPdf")}</button>
+              <button onClick={() => setTrustOpen(true)}><BadgeCheck />{tr("pdf.manageTrust")}</button>
             </div>
-            <div className="muted small pdf-hero-tip">Mẹo: kéo thả file PDF vào cửa sổ này. Ctrl+O để mở file, Ctrl+F để tìm chữ.</div>
+            <div className="muted small pdf-hero-tip">{tr("pdf.tip")}</div>
           </div>
         </div>
         {recent.length > 0 && (
           <div className="card">
-            <div className="card-head"><span>File PDF mở gần đây</span></div>
+            <div className="card-head"><span>{tr("pdf.recent")}</span></div>
             <div className="recent-list" onKeyDown={(e) => listNav(e, { row: ".recent-row" })}>
               {recent.map((r) => (
                 <div key={r.path} className="recent-row" role="button" tabIndex={0} title={r.path}
@@ -103,8 +106,8 @@ function Empty() {
                   <span className="ftag pdf">PDF</span>
                   <span className="recent-name">{r.name}</span>
                   <span className="recent-dir">{r.path.slice(0, r.path.length - r.name.length - 1)}</span>
-                  <span className="recent-when">{when(r.ts)}</span>
-                  <button className="icon-btn" title="Bỏ khỏi danh sách" aria-label="Bỏ khỏi danh sách"
+                  <span className="recent-when">{when(r.ts, tr)}</span>
+                  <button className="icon-btn" title={tr("home.removeRecent")} aria-label={tr("home.removeRecent")}
                     onClick={(e) => { e.stopPropagation(); removeRecent(r.path); }}><X /></button>
                 </div>
               ))}
@@ -128,6 +131,7 @@ const TabHost = memo(function TabHost({ tab, active }: { tab: PdfTabInfo; active
 });
 
 function TabStrip() {
+  const tr = useT();
   const tabs = useTabs((s) => s.tabs);
   const active = useTabs((s) => s.active);
   const { setActive, close } = useTabs.getState();
@@ -141,7 +145,7 @@ function TabStrip() {
     } else if (e.key === "Delete" && active) { e.preventDefault(); close(active); }
   };
   return (
-    <div className="pdf-tabs" role="tablist" aria-label="File đang mở" onKeyDown={onKey}>
+    <div className="pdf-tabs" role="tablist" aria-label={tr("pdf.openFiles")} onKeyDown={onKey}>
       {tabs.map((t) => (
         <div key={t.id} data-id={t.id} role="tab" aria-selected={t.id === active} tabIndex={t.id === active ? 0 : -1}
           className={`pdf-tabbtn ${t.id === active ? "on" : ""}`} title={t.path || t.title}
@@ -149,11 +153,11 @@ function TabStrip() {
           onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); close(t.id); } }}>
           <FileText />
           <span className="ellipsis">{t.title}</span>
-          <button className="icon-btn" title="Đóng file (Ctrl+W)" aria-label={`Đóng ${t.title}`} tabIndex={-1}
+          <button className="icon-btn" title={tr("pdf.closeFileTitle")} aria-label={tr("pdf.closeNamed", { name: t.title })} tabIndex={-1}
             onClick={(e) => { e.stopPropagation(); close(t.id); }}><X /></button>
         </div>
       ))}
-      <button className="icon-btn pdf-tab-add" title="Mở file PDF (Ctrl+O)" aria-label="Mở file PDF" onClick={() => void openPdfDialog()}><Plus /></button>
+      <button className="icon-btn pdf-tab-add" title={tr("pdf.openPdfTitle")} aria-label={tr("home.openPdf")} onClick={() => void openPdfDialog()}><Plus /></button>
     </div>
   );
 }
