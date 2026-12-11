@@ -13,10 +13,12 @@ const isTopmost = (el: HTMLElement | null) => {
  * Hộp thoại nổi: nền mờ, đóng khi bấm ra ngoài / Esc / nút X. Portal vào `document.body` (một cửa sổ duy nhất).
  * Mở: đưa focus vào hộp thoại; Tab / Shift+Tab xoay vòng bên trong; đóng thì trả focus về chỗ cũ.
  */
-export function Modal({ title, onClose, children, width = 560 }: {
+export function Modal({ title, onClose, children, footer, width = 560 }: {
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
+  /** Hàng nút cố định dưới đáy hộp (không cuộn theo nội dung). Nút chính đặt cuối. */
+  footer?: ReactNode;
   width?: number;
 }) {
   const tr = useT();
@@ -59,6 +61,7 @@ export function Modal({ title, onClose, children, width = 560 }: {
           <button className="icon-btn" title={tr("common.closeEsc")} aria-label={tr("common.close")} onClick={onClose}><X /></button>
         </div>
         <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>,
     document.body,

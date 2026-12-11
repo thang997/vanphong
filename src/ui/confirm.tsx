@@ -5,7 +5,7 @@ import { t, useT } from "../store/lang";
 
 interface Req {
   title: string;
-  message: string;
+  message: ReactNode;
   confirmLabel: string;
   danger: boolean;
   icon?: ReactNode;
@@ -19,7 +19,8 @@ const emit = () => subs.forEach((f) => f());
 /** Hỏi xác nhận (dùng chung). Trả về Promise<boolean>. `<ConfirmHost/>` đặt một lần ở App. */
 export function confirmDialog(opts: {
   title?: string;
-  message: string;
+  /** Chuỗi, hoặc phần tử có chữ đậm dựng bằng `rich(tr(...), {...})`. */
+  message: ReactNode;
   confirmLabel?: string;
   danger?: boolean;
   /** Icon nút xác nhận (mặc định: Trash2 khi danger, Check khi không). */

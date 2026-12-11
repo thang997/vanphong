@@ -190,7 +190,9 @@
     "sumJustify": "justified",
     "sumSpacing": "line spacing {n}",
     "sumKeepSpacing": "original line spacing",
-    "noOverwrite": "Can't save over the original file — please choose a different name."
+    "noOverwrite": "Can't save over the original file — please choose a different name.",
+    "openFiles": "Open files",
+    "closeNamed": "Close {name}"
   },
   "pdf": {
     "openFailed": "Couldn't open {name}",
@@ -306,7 +308,8 @@
     "updatedAfter": "Updated after signing (content unchanged)",
     "tipAllOk": "No problems found with the signatures.",
     "tipUntrusted": "A yellow \"not trusted yet\" signature: click View details, check the signer's information, then choose Trust this provider if you know it.",
-    "tipWhy": "Click View details to see why."
+    "tipWhy": "Click View details to see why.",
+    "openMore": "Open more"
   },
   "sig": {
     "stRevoked": "Certificate has been revoked",

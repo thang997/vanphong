@@ -1,8 +1,9 @@
 import { useState, type DragEvent } from "react";
-import { FileCheck2, FileText, FolderOpen, Trash2, Upload, X } from "lucide-react";
+import { FileCheck2, FileText, FolderOpen, Trash2, Upload } from "lucide-react";
 import { openDropped, openFile, pickFiles } from "../store/nav";
-import { clearRecent, removeRecent, useRecent, when } from "../store/recent";
+import { clearRecent, removeRecent, useRecent } from "../store/recent";
 import { useT, type TKey } from "../store/lang";
+import { RecentList } from "../ui/RecentList";
 
 function greeting(): TKey {
   const h = new Date().getHours();
@@ -52,20 +53,7 @@ export function Home() {
               <span>{tr("home.recent")}</span>
               <button className="ghost small" onClick={clearRecent}><Trash2 />{tr("home.clearRecent")}</button>
             </div>
-            <div className="recent-list">
-              {recent.map((r) => (
-                <div key={r.path} className="recent-row" role="button" tabIndex={0} title={r.path}
-                  onClick={() => void openFile(r.path).catch(() => removeRecent(r.path))}
-                  onKeyDown={(e) => { if (e.key === "Enter") void openFile(r.path).catch(() => removeRecent(r.path)); }}>
-                  <span className={`ftag ${r.kind}`}>{r.kind === "pdf" ? "PDF" : "DOCX"}</span>
-                  <span className="recent-name">{r.name}</span>
-                  <span className="recent-dir">{r.path.slice(0, r.path.length - r.name.length - 1)}</span>
-                  <span className="recent-when">{when(r.ts, tr)}</span>
-                  <button className="icon-btn" title={tr("home.removeRecent")} aria-label={tr("home.removeRecent")}
-                    onClick={(e) => { e.stopPropagation(); removeRecent(r.path); }}><X /></button>
-                </div>
-              ))}
-            </div>
+            <RecentList items={recent} onOpen={(p) => void openFile(p).catch(() => removeRecent(p))} />
           </div>
         )}
       </div>

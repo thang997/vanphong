@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   CircleCheck, FileCheck2, FileText, FolderOpen, Plus, RefreshCw, Save, SlidersHorizontal, TriangleAlert, Upload, X,
 } from "lucide-react";
 import { openDropped, openFile, pickFiles, registerDropper, registerOpener, useNav } from "../../store/nav";
-import { removeRecent, useRecent, when } from "../../store/recent";
+import { removeRecent, useRecent } from "../../store/recent";
 import { rich, useT } from "../../store/lang";
+import { confirmDialog } from "../../ui/confirm";
+import { EmptyHero } from "../../ui/EmptyHero";
+import { RecentList } from "../../ui/RecentList";
 import { errText, openPath as osOpen, profileLine, profileName } from "./api";
-import { Confirm, ProfileModal } from "./Dialogs";
+import { ProfileModal } from "./Dialogs";
 import { Panel } from "./Panel";
 import { Paper } from "./Paper";
 import {
@@ -114,35 +117,23 @@ function Empty() {
   const profile = useReview((s) => s.profile);
   const [editProfile, setEditProfile] = useState(false);
   return (
-    <div className="rv-empty">
-      <div className="card rv-empty-card">
-        <div className="task-ic word"><FileCheck2 /></div>
-        <h2>{tr("home.wordTitle")}</h2>
-        <p className="muted">{tr("review.emptyDesc")}</p>
-        <div className="rv-empty-actions">
-          <button className="primary" onClick={() => void pickFiles(["docx"])}><FolderOpen />{tr("home.pickWord")}</button>
-          <button onClick={() => setEditProfile(true)}><SlidersHorizontal />{tr("review.changeTemplate")}</button>
-        </div>
-        <div className="muted small">{tr("review.templateInUse", { name: profileName(profile), detail: profileLine(profile) })}</div>
-        <div className="drop-hint rv-drop-hint"><Upload />{tr("review.dropHint")}</div>
-      </div>
-      {recent.length > 0 && (
-        <div className="card rv-recent">
-          <div className="card-head"><span>{tr("review.recent")}</span></div>
-          <div className="recent-list">
-            {recent.map((r) => (
-              <div key={r.path} className="recent-row" role="button" tabIndex={0} title={r.path}
-                onClick={() => void openFile(r.path).catch(() => removeRecent(r.path))}
-                onKeyDown={(e) => { if (e.key === "Enter") void openFile(r.path).catch(() => removeRecent(r.path)); }}>
-                <span className="ftag docx">DOCX</span>
-                <span className="recent-name">{r.name}</span>
-                <span className="recent-dir">{r.path.slice(0, r.path.length - r.name.length - 1)}</span>
-                <span className="recent-when">{when(r.ts, tr)}</span>
-              </div>
-            ))}
+    <div className="empty-page">
+      <div className="empty-inner">
+        <EmptyHero kind="word" icon={<FileCheck2 />} title={tr("home.wordTitle")} desc={tr("review.emptyDesc")}
+          actions={<>
+            <button className="primary" onClick={() => void pickFiles(["docx"])}><FolderOpen />{tr("home.pickWord")}</button>
+            <button onClick={() => setEditProfile(true)}><SlidersHorizontal />{tr("review.changeTemplate")}</button>
+          </>}>
+          <div className="muted small">{tr("review.templateInUse", { name: profileName(profile), detail: profileLine(profile) })}</div>
+          <div className="drop-hint"><Upload />{tr("review.dropHint")}</div>
+        </EmptyHero>
+        {recent.length > 0 && (
+          <div className="card">
+            <div className="card-head"><span>{tr("review.recent")}</span></div>
+            <RecentList items={recent} onOpen={(p) => void openFile(p).catch(() => removeRecent(p))} />
           </div>
-        </div>
-      )}
+        )}
+      </div>
       {editProfile && (
         <ProfileModal value={profile} onClose={() => setEditProfile(false)}
           onSave={(p) => { setEditProfile(false); void setProfile(p); }} />
@@ -157,14 +148,13 @@ export default function ReviewPage() {
   const docs = useReview((s) => s.docs);
   const active = useReview((s) => s.active);
   const [drag, setDrag] = useState(false);
-  const [asking, setAsking] = useState<Doc | null>(null);
   const cur = docs.find((d) => d.key === active) ?? null;
 
   // Ctrl+O mở file Word, Ctrl+S lưu bản đã soát (chỉ khi đang ở trang này)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (useNav.getState().page !== "review" || !(e.ctrlKey || e.metaKey) || e.altKey) return;
-      if (document.querySelector(".rv-modal-back")) return;
+      if (document.querySelector(".modal-backdrop")) return;
       const k = e.key.toLowerCase();
       if (k === "o") {
         e.preventDefault();
@@ -179,7 +169,25 @@ export default function ReviewPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const tryClose = (d: Doc) => (unsaved(d) ? setAsking(d) : closeTab(d.key));
+  const tryClose = async (d: Doc) => {
+    if (unsaved(d) && !(await confirmDialog({
+      title: tr("review.closeTitle"),
+      message: rich(tr("review.closeText"), { name: <b>{d.name}</b> }),
+      confirmLabel: tr("review.closeNoSave"),
+      icon: <X />,
+    }))) return;
+    closeTab(d.key);
+  };
+  // ←/→ chuyển thẻ (giống trang PDF), Delete đóng thẻ đang chọn.
+  const onTabsKey = (e: ReactKeyboardEvent) => {
+    if (!(e.target as HTMLElement).matches(".file-tab")) return;
+    const i = docs.findIndex((d) => d.key === active);
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const n = docs[(i + (e.key === "ArrowRight" ? 1 : -1) + docs.length) % docs.length];
+      if (n) { setActive(n.key); requestAnimationFrame(() => (document.querySelector(`.rv-tabs [data-key="${CSS.escape(n.key)}"]`) as HTMLElement | null)?.focus()); }
+    } else if (e.key === "Delete" && cur) { e.preventDefault(); void tryClose(cur); }
+  };
   const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files");
 
   return (
@@ -193,32 +201,24 @@ export default function ReviewPage() {
         openDropped(e.dataTransfer.files);
       }}>
       {docs.length > 0 && (
-        <div className="rv-tabs" role="tablist">
+        <div className="file-tabs docx rv-tabs" role="tablist" aria-label={tr("review.openFiles")} onKeyDown={onTabsKey}>
           {docs.map((d) => (
-            <div key={d.key} role="tab" tabIndex={0} aria-selected={d.key === active}
-              className={`rv-tab ${d.key === active ? "on" : ""}`} title={d.path ?? d.name}
+            <div key={d.key} data-key={d.key} role="tab" tabIndex={d.key === active ? 0 : -1} aria-selected={d.key === active}
+              className={`file-tab ${d.key === active ? "on" : ""}`} title={d.path ?? d.name}
               onClick={() => setActive(d.key)}
-              onKeyDown={(e) => { if (e.key === "Enter") setActive(d.key); if (e.key === "Delete") tryClose(d); }}
-              onAuxClick={(e) => { if (e.button === 1) tryClose(d); }}>
-              {d.loading ? <span className="spinner" /> : d.error ? <TriangleAlert className="rv-tab-bad" /> : <FileText />}
-              <span className="rv-tab-name">{d.name}</span>
-              <button className="icon-btn" title={tr("common.close")} aria-label={tr("common.close")}
-                onClick={(e) => { e.stopPropagation(); tryClose(d); }}><X /></button>
+              onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); void tryClose(d); } }}>
+              {d.loading ? <span className="spinner" /> : d.error ? <TriangleAlert className="file-tab-bad" /> : <FileText />}
+              <span className="file-tab-name">{d.name}</span>
+              <button className="icon-btn" title={tr("common.close")} aria-label={tr("review.closeNamed", { name: d.name })} tabIndex={-1}
+                onClick={(e) => { e.stopPropagation(); void tryClose(d); }}><X /></button>
             </div>
           ))}
-          <button className="ghost small rv-tab-add" onClick={() => void pickFiles(["docx"])} title={tr("review.openMoreTitle")}>
+          <button className="ghost small file-tab-add" onClick={() => void pickFiles(["docx"])} title={tr("review.openMoreTitle")}>
             <Plus />{tr("review.openMore")}
           </button>
         </div>
       )}
       {cur ? <Workspace key={cur.key} d={cur} /> : <Empty />}
-      {asking && (
-        <Confirm title={tr("review.closeTitle")}
-          text={rich(tr("review.closeText"), { name: <b>{asking.name}</b> })}
-          ok={<><X />{tr("review.closeNoSave")}</>}
-          onCancel={() => setAsking(null)}
-          onOk={() => { closeTab(asking.key); setAsking(null); }} />
-      )}
     </div>
   );
 }

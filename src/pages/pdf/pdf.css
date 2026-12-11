@@ -2,23 +2,7 @@
 
 .pdf-page { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 
-/* ── Thanh tab (file đang mở) ── */
-.pdf-tabs {
-  display: flex; align-items: flex-end; gap: 2px; padding: 6px 10px 0; flex: 0 0 auto;
-  background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto;
-}
-.pdf-tabbtn {
-  display: flex; align-items: center; gap: 7px; max-width: 260px; min-width: 0;
-  padding: 6px 6px 6px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0;
-  color: var(--muted); cursor: pointer; font-size: 13px; margin-bottom: -1px;
-}
-.pdf-tabbtn:hover { background: var(--hover); color: var(--text); }
-.pdf-tabbtn.on { background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600; }
-.pdf-tabbtn > svg.lucide { color: var(--pdf); width: 15px; height: 15px; }
-.pdf-tabbtn .icon-btn { padding: 2px; }
-.pdf-tabbtn .icon-btn svg.lucide { width: 14px; height: 14px; }
-.pdf-tab-add { margin: 0 0 4px 4px; }
-
+/* Thanh tab file: .file-tabs ở styles.css. */
 .pdf-tabhosts { flex: 1; min-height: 0; position: relative; }
 .pdf-tabhost { position: absolute; inset: 0; display: flex; flex-direction: column; }
 /* Tab ẩn vẫn trong DOM nhưng không vẽ (KHÔNG display:none — hiện lại phải tính layout từ đầu). */
@@ -30,26 +14,26 @@
   display: flex; align-items: center; gap: 8px; padding: 8px 12px; flex: 0 0 auto; flex-wrap: wrap;
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.pdf-fname { display: inline-block; font-weight: 650; font-size: 14.5px; max-width: 320px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-fname { display: inline-block; font-weight: 650; font-size: var(--fs-body); max-width: 320px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-fname > svg.lucide { color: var(--pdf); vertical-align: -3px; margin-right: 6px; }
 .pdf-chip {
   display: inline-flex; align-items: center; gap: 2px; padding: 2px; margin-left: 4px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
 .pdf-chip .icon-btn { padding: 4px; }
-.pdf-page-input { width: 44px; text-align: center; padding: 3px 4px !important; border-radius: 6px !important; }
-.pdf-page-total { margin: 0 4px 0 2px; min-width: 30px; font-size: 13px; }
-.pdf-zoom .picker-btn { border: 0; background: transparent; padding: 4px 6px; font-size: 13px; }
+.pdf-page-input { width: 44px; text-align: center; }
+.pdf-page-total { margin: 0 4px 0 2px; min-width: 30px; font-size: var(--fs-sub); }
+.pdf-zoom .picker-btn { border: 0; background: transparent; padding: 4px 6px; font-size: var(--fs-sub); }
 .pdf-zoom .picker-btn:hover:not(:disabled) { background: var(--hover); border: 0; }
 .pdf-top button.ghost { padding: 6px 10px; color: var(--text-2); }
 .pdf-top button.ghost.on { background: var(--danger-soft); color: var(--danger); }
 .pdf-top button.icon-btn.on { background: var(--accent-soft); color: var(--accent); }
 .pdf-top-sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
 
-.pdf-find { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0 2px 0 8px; background: var(--surface); }
+.pdf-find { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); padding: 0 2px 0 8px; background: var(--surface); }
 .pdf-find:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .pdf-find > svg.lucide:first-child { color: var(--muted); }
-.pdf-find input { border: 0 !important; background: none; width: 190px; padding: 5px 4px !important; box-shadow: none !important; }
+.pdf-find input { width: 190px; }
 .pdf-find.nf input { color: var(--danger); }
 .pdf-find-count { min-width: 48px; text-align: right; }
 .pdf-find .icon-btn { padding: 3px; }
@@ -59,17 +43,17 @@
 .pdf-sig-btn.lv-unknown { color: var(--warn); }
 .pdf-sig-btn.lv-invalid { color: var(--danger); }
 .pdf-badge {
-  position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 2em;
-  background: var(--surface); color: var(--text); font-size: 10px; line-height: 14px; text-align: center; border: 1px solid var(--border-strong);
+  position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--text); font-size: var(--fs-label); line-height: 14px; text-align: center; border: 1px solid var(--border-strong);
 }
 
 /* ── Dải thông báo ── */
-.pdf-sig-banner { font-size: 14.5px; padding: 12px 16px; }
+.pdf-sig-banner { font-size: var(--fs-title); padding: 12px 16px; }
 .pdf-sig-banner > svg.lucide { width: 22px; height: 22px; }
 .pdf-sig-banner button { background: var(--banner-btn); }
-.pdf-banner { font-size: 13.5px; }
+.pdf-banner { font-size: var(--fs-control); }
 .pdf-banner button { padding: 4px 10px; }
-.banner-hint { font-weight: 400; font-size: 13px; opacity: 0.92; margin-top: 2px; }
+.banner-hint { font-weight: 400; font-size: var(--fs-sub); opacity: 0.92; margin-top: 2px; }
 .banner .sig-ic { color: currentColor !important; }
 
 /* ── Thân: tài liệu + bảng bên phải ── */
@@ -79,7 +63,7 @@
 .pdf-scroll:focus { outline: none; }
 .pdf-scroll .pdfViewer { padding: 14px 0 24px; }
 /* Trang PDF luôn trắng như giấy (cả theme tối). */
-.pdf-scroll .pdfViewer .page { box-shadow: var(--page-shadow); border-radius: 2px; background-color: #fff; }
+.pdf-scroll .pdfViewer .page { box-shadow: var(--page-shadow); border-radius: var(--radius-paper); background-color: #fff; }
 /* pdf.js tính kích thước trang theo content-box (viền 9px nằm NGOÀI). App đặt * { box-sizing: border-box } → canvas bị
    ép hẹp 18px → trình duyệt co ảnh → chữ mờ. Trả trang về content-box để canvas hiển thị đúng 1:1. */
 .pdfViewer .page, .pdfViewer .page .canvasWrapper { box-sizing: content-box; }
@@ -101,9 +85,9 @@
 .pdf-side { container-type: inline-size; overflow: hidden; }
 .pdf-side-head .seg { min-width: 0; }
 @container (max-width: 340px) { .pdf-side-head .seg > button > svg.lucide { display: none; } }
-.pdf-count { font-size: 11px; background: var(--border); border-radius: 2em; padding: 0 6px; font-weight: 600; }
+.pdf-count { font-size: var(--fs-label); background: var(--border); border-radius: var(--radius-pill); padding: 0 6px; font-weight: 600; }
 .pdf-side-body { flex: 1; min-height: 0; overflow: auto; }
-.pdf-side-empty { padding: 16px 14px; font-size: 13.5px; }
+.pdf-side-empty { padding: 16px 14px; font-size: var(--fs-control); }
 .pdf-side-title { font-weight: 650; padding: 2px 2px 4px; }
 
 /* Thẻ chữ ký */
@@ -117,12 +101,12 @@
 .sig-card.ok { background: var(--ok-tint); border-color: var(--ok-border); }
 .sig-card.warn { background: var(--warn-tint); border-color: var(--warn-border); }
 .sig-card.bad { background: var(--danger-tint); border-color: var(--danger-border); }
-.sig-card-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; font-size: 14px; }
-.sig-card-state { font-size: 13px; font-weight: 600; }
+.sig-card-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; font-size: var(--fs-body); }
+.sig-card-state { font-size: var(--fs-sub); font-weight: 600; }
 .sig-card.ok .sig-card-state { color: var(--ok); }
 .sig-card.warn .sig-card-state { color: var(--warn); }
 .sig-card.bad .sig-card-state { color: var(--danger); }
-.sig-card-lines { color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.sig-card-lines { color: var(--muted); font-size: var(--fs-sub); line-height: 1.55; overflow-wrap: anywhere; }
 .sig-card .link-btn { margin-top: 4px; }
 .pdf-sig-tip { line-height: 1.5; padding: 2px; }
 .inline-ic { width: 1em; height: 1em; vertical-align: -2px; margin-right: 4px; }
@@ -132,14 +116,14 @@ svg.sig-ic.invalid { color: var(--danger); }
 
 /* Thumbnail */
 .pdf-thumbs { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 6px; }
-.pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 2px solid transparent; background: none; border-radius: 8px; color: var(--muted); }
+.pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 2px solid transparent; background: none; border-radius: var(--radius-sm); color: var(--muted); }
 .pdf-thumb canvas { width: 140px; height: auto; aspect-ratio: var(--thumb-ar, 1 / 1.4142); background: #fff; box-shadow: var(--page-shadow); }
 .pdf-thumb:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
 .pdf-thumb.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 /* Mục lục */
 .pdf-outline { padding: 6px; }
-.pdf-outline-row { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13.5px; min-width: 0; }
+.pdf-outline-row { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: var(--radius-xs); cursor: pointer; font-size: var(--fs-control); min-width: 0; }
 .pdf-outline-row:hover { background: var(--surface-2); }
 .pdf-outline-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pdf-caret { width: 18px; flex: 0 0 18px; display: inline-flex; justify-content: center; color: var(--muted); }
@@ -159,21 +143,21 @@ svg.sig-ic.invalid { color: var(--danger); }
 .sig-check.bad > svg.lucide { color: var(--danger); }
 .sig-check.info > svg.lucide { color: var(--muted); }
 .sig-trust-cta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-.pdf-kv { display: grid; grid-template-columns: max-content 1fr; gap: 5px 16px; margin: 0; font-size: 13.5px; }
+.pdf-kv { display: grid; grid-template-columns: max-content 1fr; gap: 5px 16px; margin: 0; font-size: var(--fs-control); }
 .pdf-kv dt { color: var(--muted); }
 .pdf-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.sig-section-title { font-weight: 650; font-size: 14px; margin-top: 2px; }
+.sig-section-title { font-weight: 650; font-size: var(--fs-body); margin-top: 2px; }
 .cert-chain { display: flex; flex-direction: column; gap: 8px; }
 .cert-card { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .cert-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 8px 12px; border-radius: var(--radius-sm); }
 .cert-head:hover:not(:disabled) { background: var(--surface-2); border: 0; }
-.cert-role { color: var(--muted); font-size: 12px; min-width: 92px; }
+.cert-role { color: var(--muted); font-size: var(--fs-small); min-width: 92px; }
 .cert-name { flex: 1; min-width: 0; font-weight: 600; }
-.cert-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; padding: 1px 8px; border-radius: 2em; border: 1px solid var(--border); }
+.cert-tag { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-label); padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); }
 .cert-tag.ok { color: var(--ok-text); background: var(--ok-soft); border-color: var(--ok-border); }
 .cert-tag.warn { color: var(--warn-text); background: var(--warn-soft); border-color: var(--warn-border); }
 .cert-body { padding: 6px 14px 12px 34px; display: flex; flex-direction: column; gap: 12px; }
-.sig-issues summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.sig-issues summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sub); }
 .sig-issues ul { margin: 6px 0 0; padding-left: 18px; }
 .trust-row { display: flex; align-items: flex-start; gap: 6px; }
 .trust-row .icon-btn { margin-top: 5px; }
@@ -182,20 +166,14 @@ button.icon-btn.danger:hover:not(:disabled) { color: var(--danger); background: 
 .sig-details.busy > :not(.sig-busy) { opacity: 0.45; pointer-events: none; transition: opacity 0.15s; }
 .sig-busy { position: sticky; top: 0; z-index: 2; display: flex; justify-content: center; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
 .cert-chain.flash .cert-card, .sig-checks.flash .sig-check { animation: sig-flash 1.4s ease-out; }
-@keyframes sig-flash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
+@keyframes sig-flash { from { box-shadow: 0 0 0 3px var(--accent-glow); } to { box-shadow: 0 0 0 3px transparent; } }
 
-/* ── Màn hình trống ── */
-.pdf-empty { flex: 1; overflow: auto; }
-.pdf-empty-inner { max-width: 820px; margin: 0 auto; padding: 32px 28px 48px; display: flex; flex-direction: column; gap: 16px; }
-.pdf-hero { display: flex; gap: 18px; padding: 22px; align-items: flex-start; }
-.pdf-hero h2 { margin-bottom: 4px; }
-.pdf-hero p { margin: 0 0 14px; }
-.pdf-hero-tip { margin-top: 12px; }
+/* ── Màn hình trống: .empty-page / .empty-hero ở styles.css; thẻ "App mở PDF mặc định" ── */
 .pdf-card-title { display: inline-flex; align-items: center; gap: 8px; }
 .pdf-card-title svg.lucide { color: var(--star); }
 .pdf-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .pdf-default-ok { color: var(--ok); font-weight: 600; }
-.pdf-guide { background: var(--accent-soft); border: 1px solid var(--info-border); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 13.5px; }
+.pdf-guide { background: var(--accent-soft); border: 1px solid var(--info-border); border-radius: var(--radius-sm); padding: 12px 14px; font-size: var(--fs-control); }
 .pdf-guide ol { margin: 8px 0; padding-left: 22px; line-height: 1.6; }
 .pdf-dev-note { display: flex; gap: 8px; align-items: flex-start; color: var(--warn); }
 
@@ -208,7 +186,7 @@ button.icon-btn.danger:hover:not(:disabled) { color: var(--danger); background: 
 .pdf-redact-busy { display: inline-flex; align-items: center; gap: 7px; }
 .pdf-redact-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
 .pdf-redact-layer.drawing { pointer-events: auto; cursor: crosshair; }
-.pdf-redact-mark { position: absolute; border: 1.5px dashed var(--danger); background: color-mix(in srgb, var(--danger) 18%, transparent); border-radius: 2px; }
+.pdf-redact-mark { position: absolute; border: 1.5px dashed var(--danger); background: color-mix(in srgb, var(--danger) 18%, transparent); border-radius: var(--radius-paper); }
 .pdf-redact-mark.drawing { border-style: solid; }
 .pdf-redact-x {
   position: absolute; top: -10px; right: -10px; width: 20px; height: 20px; padding: 0; border-radius: 50%;

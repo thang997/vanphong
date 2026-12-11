@@ -91,6 +91,8 @@ export function Picker({ label, items, onPick, title, disabled, className }: {
     else if (e.key === "End") go(usable.length - 1);
     else if (e.key === "Enter" || e.key === " ") { const it = usable[at >= 0 ? at : 0]; if (it) { e.preventDefault(); choose(it); } }
     else if (e.key === "Tab") setOpen(false);
+    // Esc chỉ đóng bảng chọn, không đóng luôn hộp thoại chứa nó.
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus(); }
   };
 
   // Bề rộng nút theo mục dài nhất (kẹp 28 ký tự) → chọn mục khác không làm nút co giãn.

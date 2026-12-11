@@ -358,7 +358,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
         <span className="pdf-fname" title={doc.path || doc.name}><FileText />{doc.name}</span>
         <div className="pdf-chip" aria-label={tr("pdf.page")}>
           <button className="icon-btn" title={tr("pdf.prevPage")} aria-label={tr("pdf.prevPage")} disabled={page <= 1} onClick={() => goPage(page - 1)}><ChevronLeft /></button>
-          <input type="text" className="pdf-page-input" value={pageInput} aria-label={tr("pdf.pageNumber")}
+          <input type="text" className="input-compact pdf-page-input" value={pageInput} aria-label={tr("pdf.pageNumber")}
             onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ""))}
             onKeyDown={(e) => { if (e.key === "Enter") goPage(Number(pageInput)); }}
             onBlur={() => setPageInput(String(page))} />
@@ -379,7 +379,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
         {findOpen ? (
           <div className={`pdf-find ${matches.notFound ? "nf" : ""}`}>
             <Search />
-            <input type="text" ref={findRef} value={find} placeholder={tr("pdf.findPlaceholder")} aria-label={tr("pdf.findLabel")}
+            <input type="text" className="input-bare" ref={findRef} value={find} placeholder={tr("pdf.findPlaceholder")} aria-label={tr("pdf.findLabel")}
               onChange={(e) => { setFind(e.target.value); dispatchFind("", false, e.target.value); }}
               onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
                 if (e.key === "Enter") { e.preventDefault(); dispatchFind("again", e.shiftKey); }

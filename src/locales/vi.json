@@ -190,7 +190,9 @@
     "sumJustify": "căn đều",
     "sumSpacing": "giãn dòng {n}",
     "sumKeepSpacing": "giữ giãn dòng",
-    "noOverwrite": "Không lưu đè lên file gốc — hãy chọn tên file khác."
+    "noOverwrite": "Không lưu đè lên file gốc — hãy chọn tên file khác.",
+    "openFiles": "File đang mở",
+    "closeNamed": "Đóng {name}"
   },
   "pdf": {
     "openFailed": "Không mở được {name}",
@@ -306,7 +308,8 @@
     "updatedAfter": "Có cập nhật sau khi ký (không đổi nội dung)",
     "tipAllOk": "Không thấy vấn đề gì với các chữ ký.",
     "tipUntrusted": "Chữ ký báo vàng \"chưa tin cậy\": bấm Xem chi tiết, kiểm tra thông tin người ký rồi chọn Tin cậy nhà cung cấp nếu bạn biết nhà cung cấp này.",
-    "tipWhy": "Bấm Xem chi tiết để biết lý do."
+    "tipWhy": "Bấm Xem chi tiết để biết lý do.",
+    "openMore": "Mở thêm"
   },
   "sig": {
     "stRevoked": "Chứng thư số đã bị thu hồi",

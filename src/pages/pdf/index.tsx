@@ -1,14 +1,15 @@
 import { memo, useEffect, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { BadgeCheck, FileText, FolderOpen, Plus, Settings, Star, TriangleAlert, Unlink, X } from "lucide-react";
+import { BadgeCheck, FileText, FolderOpen, Plus, Settings, Star, TriangleAlert, Unlink, Upload, X } from "lucide-react";
 import "./pdf.css";
 import { openDropped, registerDropper, registerOpener, useNav } from "../../store/nav";
-import { removeRecent, useRecent, when } from "../../store/recent";
+import { removeRecent, useRecent } from "../../store/recent";
 import { t, useT } from "../../store/lang";
 import { confirmDialog } from "../../ui/confirm";
 import { toast } from "../../ui/toast";
 import { Spinner } from "../../ui/Loading";
 import { Swap } from "../../ui/Swap";
-import { listNav, rowKey } from "../../ui/listNav";
+import { EmptyHero } from "../../ui/EmptyHero";
+import { RecentList } from "../../ui/RecentList";
 import { pdfApi, type DefaultStatus } from "./api";
 import { PdfTab } from "./PdfView";
 import { TrustManagerModal } from "./SigDetails";
@@ -49,7 +50,7 @@ function DefaultCard() {
         </div>
         <div className="pdf-row-wrap">
           {!st.isDefault && (
-            <button className="primary" disabled={flow.busy} onClick={() => void register()}>
+            <button disabled={flow.busy} onClick={() => void register()}>
               <Swap on={flow.busy} a={<><Spinner />{tr("pdf.waitingWindows")}</>} b={<><Star />{tr("pdf.setDefault")}</>} />
             </button>
           )}
@@ -81,37 +82,19 @@ function Empty() {
   const [trustOpen, setTrustOpen] = useState(false);
   const openRecent = (path: string) => void openPdfPath(path).catch(() => removeRecent(path));
   return (
-    <div className="pdf-empty">
-      <div className="pdf-empty-inner">
-        <div className="card pdf-hero">
-          <div className="task-ic pdf"><FileText /></div>
-          <div className="grow">
-            <h2>{tr("home.pdfTitle")}</h2>
-            <p className="muted">{tr("pdf.emptyDesc")}</p>
-            <div className="pdf-row-wrap">
-              <button className="primary" onClick={() => void openPdfDialog()}><FolderOpen />{tr("home.openPdf")}</button>
-              <button onClick={() => setTrustOpen(true)}><BadgeCheck />{tr("pdf.manageTrust")}</button>
-            </div>
-            <div className="muted small pdf-hero-tip">{tr("pdf.tip")}</div>
-          </div>
-        </div>
+    <div className="empty-page">
+      <div className="empty-inner">
+        <EmptyHero kind="pdf" icon={<FileText />} title={tr("home.pdfTitle")} desc={tr("pdf.emptyDesc")}
+          actions={<>
+            <button className="primary" onClick={() => void openPdfDialog()}><FolderOpen />{tr("home.openPdf")}</button>
+            <button onClick={() => setTrustOpen(true)}><BadgeCheck />{tr("pdf.manageTrust")}</button>
+          </>}>
+          <div className="drop-hint"><Upload />{tr("pdf.tip")}</div>
+        </EmptyHero>
         {recent.length > 0 && (
           <div className="card">
             <div className="card-head"><span>{tr("pdf.recent")}</span></div>
-            <div className="recent-list" onKeyDown={(e) => listNav(e, { row: ".recent-row" })}>
-              {recent.map((r) => (
-                <div key={r.path} className="recent-row" role="button" tabIndex={0} title={r.path}
-                  onClick={() => openRecent(r.path)}
-                  onKeyDown={(e) => rowKey(e, { Enter: () => openRecent(r.path), Delete: () => removeRecent(r.path) })}>
-                  <span className="ftag pdf">PDF</span>
-                  <span className="recent-name">{r.name}</span>
-                  <span className="recent-dir">{r.path.slice(0, r.path.length - r.name.length - 1)}</span>
-                  <span className="recent-when">{when(r.ts, tr)}</span>
-                  <button className="icon-btn" title={tr("home.removeRecent")} aria-label={tr("home.removeRecent")}
-                    onClick={(e) => { e.stopPropagation(); removeRecent(r.path); }}><X /></button>
-                </div>
-              ))}
-            </div>
+            <RecentList items={recent} onOpen={openRecent} />
           </div>
         )}
         <DefaultCard />
@@ -136,7 +119,7 @@ function TabStrip() {
   const active = useTabs((s) => s.active);
   const { setActive, close } = useTabs.getState();
   const onKey = (e: ReactKeyboardEvent) => {
-    if (e.target !== e.currentTarget && !(e.target as HTMLElement).matches(".pdf-tabbtn")) return;
+    if (e.target !== e.currentTarget && !(e.target as HTMLElement).matches(".file-tab")) return;
     const i = tabs.findIndex((t) => t.id === active);
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
@@ -145,19 +128,21 @@ function TabStrip() {
     } else if (e.key === "Delete" && active) { e.preventDefault(); close(active); }
   };
   return (
-    <div className="pdf-tabs" role="tablist" aria-label={tr("pdf.openFiles")} onKeyDown={onKey}>
+    <div className="file-tabs pdf pdf-tabs" role="tablist" aria-label={tr("pdf.openFiles")} onKeyDown={onKey}>
       {tabs.map((t) => (
         <div key={t.id} data-id={t.id} role="tab" aria-selected={t.id === active} tabIndex={t.id === active ? 0 : -1}
-          className={`pdf-tabbtn ${t.id === active ? "on" : ""}`} title={t.path || t.title}
+          className={`file-tab ${t.id === active ? "on" : ""}`} title={t.path || t.title}
           onClick={() => setActive(t.id)}
           onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); close(t.id); } }}>
           <FileText />
-          <span className="ellipsis">{t.title}</span>
+          <span className="file-tab-name">{t.title}</span>
           <button className="icon-btn" title={tr("pdf.closeFileTitle")} aria-label={tr("pdf.closeNamed", { name: t.title })} tabIndex={-1}
             onClick={(e) => { e.stopPropagation(); close(t.id); }}><X /></button>
         </div>
       ))}
-      <button className="icon-btn pdf-tab-add" title={tr("pdf.openPdfTitle")} aria-label={tr("home.openPdf")} onClick={() => void openPdfDialog()}><Plus /></button>
+      <button className="ghost small file-tab-add" title={tr("pdf.openPdfTitle")} onClick={() => void openPdfDialog()}>
+        <Plus />{tr("pdf.openMore")}
+      </button>
     </div>
   );
 }

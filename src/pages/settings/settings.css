@@ -7,13 +7,13 @@
 .st-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 0; }
 .st-head h3 { margin-bottom: 2px; }
 .st-head-ic {
-  width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center;
   background: var(--accent-soft); color: var(--accent); flex-shrink: 0;
 }
 .st-head-ic svg.lucide { width: 18px; height: 18px; }
 .st-body { padding: 14px 18px 18px 64px; }
 .st-check { color: var(--accent); margin-left: auto; }
-.st-inline { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
+.st-inline { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-sub); }
 .st-ok { color: var(--ok); font-weight: 600; }
 .st-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .st-banner { margin-top: 12px; border-radius: var(--radius-sm); border-width: 1px; border-style: solid; font-weight: 500; overflow-wrap: anywhere; }
@@ -21,7 +21,7 @@
 /* ── Chọn theme: thẻ có ảnh xem trước ── */
 .st-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 button.st-choice {
-  flex-direction: column; align-items: stretch; gap: 10px; padding: 10px; border-radius: 12px;
+  flex-direction: column; align-items: stretch; gap: 10px; padding: 10px; border-radius: var(--radius-lg);
   background: var(--surface); border: 2px solid var(--border); white-space: normal;
 }
 button.st-choice:hover:not(:disabled) { border-color: var(--border-hover); background: var(--surface); }
@@ -30,7 +30,7 @@ button.st-choice.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--a
 
 /* Ảnh xem trước: màu CỐ ĐỊNH theo từng theme (không theo theme đang dùng). */
 .st-preview {
-  height: 86px; border-radius: 8px; display: flex; gap: 6px; padding: 7px; overflow: hidden;
+  height: 86px; border-radius: var(--radius-sm); display: flex; gap: 6px; padding: 7px; overflow: hidden;
   border: 1px solid rgba(127, 127, 127, 0.25);
 }
 .st-preview.light { background: #f5f6f8; --pv-surface: #ffffff; --pv-line: #d0d4da; --pv-accent: #0f5bd8; --pv-border: #e3e5e8; }
@@ -50,14 +50,14 @@ button.st-choice.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--a
 /* ── Ngôn ngữ ── */
 .st-langs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 button.st-lang {
-  justify-content: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--border);
+  justify-content: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--radius-lg); border: 2px solid var(--border);
   background: var(--surface); text-align: left; white-space: normal;
 }
 button.st-lang:hover:not(:disabled) { border-color: var(--border-hover); background: var(--surface); }
 button.st-lang.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .st-lang-code {
-  width: 38px; height: 38px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
-  background: var(--surface-2); border: 1px solid var(--border); font-weight: 700; font-size: 13px; color: var(--text-2); flex-shrink: 0;
+  width: 38px; height: 38px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface-2); border: 1px solid var(--border); font-weight: 700; font-size: var(--fs-sub); color: var(--text-2); flex-shrink: 0;
 }
 button.st-lang.on .st-lang-code { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .st-lang-text { display: flex; flex-direction: column; gap: 1px; }
@@ -65,7 +65,7 @@ button.st-lang.on .st-lang-code { background: var(--accent-soft); color: var(--a
 /* ── Giới thiệu ── */
 .st-about { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .st-logo { width: 48px; height: 48px; }
-.st-app-name { font-weight: 700; font-size: 16px; }
+.st-app-name { font-weight: 700; font-size: var(--fs-title); }
 .st-about-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 @media (max-width: 760px) {

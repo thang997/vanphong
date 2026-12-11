@@ -1,0 +1,161 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-color",
+        "value": "#fff",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#111",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#9aa1ab",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#c3c8cf",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#ffd666",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#fde2e1",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#d93025",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#a40e26",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#116329",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#dafbe1",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#0f5bd8",
+        "files": [
+          "src/pages/review/review.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.366Z",
+        "reason": "Trang giấy Word luôn trắng: màu giấy cố định (DESIGN.md, Quy tắc Giấy luôn trắng)"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "src/pages/settings/settings.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.536Z",
+        "reason": "Ảnh xem trước theme dùng màu cố định của từng theme"
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          "src/pages/settings/settings.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.762Z",
+        "reason": "Ảnh xem trước theme thu nhỏ: bo góc tỉ lệ nhỏ"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#7ee2a8",
+        "files": [
+          "src/ui/ui.css"
+        ],
+        "createdAt": "2026-12-11T04:59:19.970Z",
+        "reason": "Icon toast: toast luôn nền tối ở cả hai theme"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#f2cc60",
+        "files": [
+          "src/ui/ui.css"
+        ],
+        "createdAt": "2026-12-11T04:59:20.171Z",
+        "reason": "Icon toast: toast luôn nền tối ở cả hai theme"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#ff9a9a",
+        "files": [
+          "src/ui/ui.css"
+        ],
+        "createdAt": "2026-12-11T04:59:20.365Z",
+        "reason": "Icon toast: toast luôn nền tối ở cả hai theme"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "#9ec2ff",
+        "files": [
+          "src/ui/ui.css"
+        ],
+        "createdAt": "2026-12-11T04:59:20.569Z",
+        "reason": "Icon toast: toast luôn nền tối ở cả hai theme"
+      }
+    ]
+  }
+}

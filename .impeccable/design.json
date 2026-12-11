@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T05:01:27.917Z",
+  "title": "Design System: Văn Phòng",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Xanh văn phòng",
+        "canonical": "#0f5bd8",
+        "tonalRamp": [
+          "#06275e",
+          "#0a3a8a",
+          "#0b4cb8",
+          "#0f5bd8",
+          "#4a85e6",
+          "#8ab0f0",
+          "#c4d7f8",
+          "#e8f0fe"
+        ]
+      },
+      "pdf-red": {
+        "role": "secondary",
+        "displayName": "Đỏ PDF",
+        "canonical": "#d93025"
+      },
+      "word-blue": {
+        "role": "secondary",
+        "displayName": "Xanh Word",
+        "canonical": "#1a5fd0"
+      },
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Xanh hợp lệ",
+        "canonical": "#1a7f37"
+      },
+      "warn": {
+        "role": "tertiary",
+        "displayName": "Vàng cảnh báo",
+        "canonical": "#9a6700"
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Đỏ nguy hiểm",
+        "canonical": "#cf222e"
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Mặt bàn",
+        "canonical": "#f5f6f8"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Thẻ trắng",
+        "canonical": "#ffffff"
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Nền quanh giấy",
+        "canonical": "#e6e8ec"
+      },
+      "dark-bg": {
+        "role": "neutral",
+        "displayName": "Than chì ấm",
+        "canonical": "#16191f"
+      },
+      "pdf-solid": {
+        "role": "secondary",
+        "displayName": "Đỏ PDF đặc",
+        "canonical": "#d93025"
+      },
+      "word-solid": {
+        "role": "secondary",
+        "displayName": "Xanh Word đặc",
+        "canonical": "#1a5fd0"
+      },
+      "input-border": {
+        "role": "neutral",
+        "displayName": "Viền ô nhập",
+        "canonical": "#8a929c"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Lời chào Trang chủ, tiêu đề trang Cài đặt."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Tiêu đề thẻ lớn ở màn hình trống."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Tiêu đề thẻ, hộp thoại, mục Cài đặt."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Chữ thường, mục menu."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Chữ trên nút, ô nhập, menu."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Dòng phụ, đường dẫn, thời gian."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Nhãn loại file, số đếm, chữ menu thu gọn."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow",
+        "value": "0 1px 2px rgba(16, 24, 40, 0.05)",
+        "purpose": "Thẻ lúc nghỉ, nút đang chọn trong nhóm chuyển."
+      },
+      {
+        "name": "shadow-float",
+        "value": "0 8px 28px rgba(16, 24, 40, 0.16)",
+        "purpose": "Hộp thoại, menu nổi, toast."
+      },
+      {
+        "name": "page-shadow",
+        "value": "0 2px 10px rgba(16, 24, 40, 0.18)",
+        "purpose": "Trang giấy PDF / Word, ảnh thu nhỏ."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "0.12s",
+        "purpose": "Đổi nền / viền khi rê chuột."
+      },
+      {
+        "name": "nav-resize",
+        "value": "0.15s ease",
+        "purpose": "Menu trái rộng ↔ thu gọn."
+      },
+      {
+        "name": "toast-in",
+        "value": "0.16s ease-out",
+        "purpose": "Toast xuất hiện."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "window-min",
+        "value": "900px"
+      },
+      {
+        "name": "settings-narrow",
+        "value": "760px"
+      },
+      {
+        "name": "pdf-side-narrow",
+        "value": "340px (container)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Nút chính",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Hành động chính của vùng việc; tối đa một nút mỗi vùng.",
+      "html": "<button class=\"ds-btn ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/></svg>Mở file PDF</button>",
+      "css": ".ds-btn { font-family: var(--font, 'Segoe UI', sans-serif); font-size: 13.5px; display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 8px; border: 1px solid #d0d4da; background: #fff; color: #1f2328; cursor: pointer; transition: background .12s, border-color .12s; } .ds-btn-primary { background: #0f5bd8; border-color: #0f5bd8; color: #fff; font-weight: 600; } .ds-btn-primary:hover { background: #0b4cb8; border-color: #0b4cb8; } .ds-btn:focus-visible { outline: 2px solid #0f5bd8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Nút thường",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Hành động phụ.",
+      "html": "<button class=\"ds-btn2\">Đổi mẫu</button>",
+      "css": ".ds-btn2 { font-family: 'Segoe UI', sans-serif; font-size: 13.5px; padding: 7px 14px; border-radius: 8px; border: 1px solid #d0d4da; background: #fff; color: #1f2328; cursor: pointer; transition: background .12s, border-color .12s; } .ds-btn2:hover { background: #f8f9fb; border-color: #b9bfc7; } .ds-btn2:focus-visible { outline: 2px solid #0f5bd8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Ô nhập",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Ô nhập chữ / số.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Tìm trong tài liệu\">",
+      "css": ".ds-input { font-family: 'Segoe UI', sans-serif; font-size: 13.5px; padding: 7px 10px; border-radius: 8px; border: 1px solid #8a929c; background: #fff; color: #1f2328; outline: none; } .ds-input:focus { border-color: #0f5bd8; box-shadow: 0 0 0 3px #e8f0fe; } .ds-input::placeholder { color: #6a737d; }"
+    },
+    {
+      "name": "Mục menu trái",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Mục điều hướng; đang chọn nền xanh nhạt.",
+      "html": "<div class=\"ds-nav\"><button class=\"ds-nav-item on\">Trang chủ</button><button class=\"ds-nav-item\">PDF</button></div>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; width: 200px; padding: 10px; background: #fff; } .ds-nav-item { font-family: 'Segoe UI', sans-serif; font-size: 14px; text-align: left; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: #3b4250; cursor: pointer; } .ds-nav-item:hover { background: #f8f9fb; } .ds-nav-item.on { background: #e8f0fe; color: #0f5bd8; font-weight: 600; } .ds-nav-item:focus-visible { outline: 2px solid #0f5bd8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Thẻ",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Thẻ trắng bo 10px có đầu thẻ.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-head\">Mở gần đây</div><div class=\"ds-card-row\">hop-dong.docx</div></div>",
+      "css": ".ds-card { font-family: 'Segoe UI', sans-serif; font-size: 14px; background: #fff; border: 1px solid #e3e5e8; border-radius: 10px; box-shadow: 0 1px 2px rgba(16,24,40,.05); width: 360px; } .ds-card-head { padding: 10px 16px; font-weight: 600; border-bottom: 1px solid #e3e5e8; } .ds-card-row { padding: 9px 16px; } .ds-card-row:hover { background: #f8f9fb; }"
+    },
+    {
+      "name": "Dải thông báo",
+      "kind": "custom",
+      "refersTo": "banner-ok",
+      "description": "Báo trạng thái chạy ngang trang.",
+      "html": "<div class=\"ds-banner ok\">Chữ ký hợp lệ</div><div class=\"ds-banner bad\">Chữ ký không hợp lệ</div>",
+      "css": ".ds-banner { font-family: 'Segoe UI', sans-serif; font-size: 14px; font-weight: 600; padding: 10px 16px; border-bottom: 1px solid; } .ds-banner.ok { background: #dafbe1; color: #116329; border-color: #aceebb; } .ds-banner.bad { background: #fde2e1; color: #a40e26; border-color: #f5b5b9; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Bàn làm việc gọn gàng",
+    "overview": "Văn Phòng là một bàn làm việc sạch: nền xám nhạt như mặt bàn, trên đó là những tấm thẻ trắng bo góc mềm, mỗi thẻ là một việc. Giấy tờ luôn trắng như giấy thật. Giao diện vận hành: cá tính nằm ở sự chính xác và tiết chế.",
+    "keyCharacteristics": [
+      "Thẻ trắng bo mềm trên nền xám nhạt; trang giấy luôn trắng.",
+      "Một màu nhấn xanh dương; đỏ PDF và xanh Word chỉ để nhận diện loại file.",
+      "Nút luôn có chữ, icon lucide-react đứng trước; không emoji.",
+      "Trạng thái nói bằng dải thông báo và màu ngữ nghĩa, kèm icon.",
+      "Song ngữ Việt / Anh; mọi chữ đi qua tr()."
+    ],
+    "rules": [
+      {
+        "name": "Quy tắc Mọi màu qua biến",
+        "body": "Không viết mã màu trong CSS hay style= của component; màu mới khai báo ở cả hai theme.",
+        "section": "colors"
+      },
+      {
+        "name": "Quy tắc Giấy luôn trắng",
+        "body": "Trang PDF và trang Word xem trước giữ màu giấy cố định ở cả hai theme.",
+        "section": "colors"
+      },
+      {
+        "name": "Quy tắc Màu nhận diện không phải màu hành động",
+        "body": "Đỏ PDF / xanh Word chỉ đánh dấu loại file.",
+        "section": "colors"
+      },
+      {
+        "name": "Quy tắc Bảy cỡ chữ",
+        "body": "Cỡ chữ chỉ viết qua biến --fs-*: 26 / 20 / 16 / 14 / 13.5 / 12.5 / 11px, cộng --fs-sub 13px cho chữ phụ.",
+        "section": "typography"
+      },
+      {
+        "name": "Quy tắc Phẳng khi nghỉ",
+        "body": "Thẻ trong danh sách không có bóng lúc nghỉ; chỉ thêm khi rê chuột / đang chọn.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do đặt mọi màu qua biến trong src/styles.css, khai báo ở cả hai theme.",
+      "Do dùng icon lucide-react trước chữ trên mọi nút; nút chỉ có icon phải có title và aria-label qua tr().",
+      "Do báo trạng thái bằng .banner ok|warn|bad|info kèm icon, không chỉ đổi màu.",
+      "Do hỏi xác nhận trước khi xoá, ghi đè, đóng khi chưa lưu; luôn lưu ra file mới.",
+      "Do giữ trang giấy trắng ở cả hai theme."
+    ],
+    "donts": [
+      "Don't dùng emoji làm icon.",
+      "Don't dùng thuật ngữ kỹ thuật trong chữ hiển thị.",
+      "Don't dùng góc vuông sắc, nền đen tuyền, hay giao diện kiểu IDE của DevStation.",
+      "Don't đặt hai nút chính (.primary) cạnh tranh trong cùng một vùng việc.",
+      "Don't viết chuỗi giao diện thẳng trong code."
+    ]
+  }
+}
