@@ -14,7 +14,7 @@ Việc nặng (đọc/ghi file, kiểm chữ ký, xử lý .docx) chạy phía R
 - Font Segoe UI 14px, bo góc mềm (thẻ 10–14px, nút 8px), đổ bóng nhẹ. KHÁC DevStation (tối, vuông, kiểu IDE) — đây là app
   cho dân văn phòng. Sáng: nền `#f5f6f8`, thẻ trắng. Tối: than chì ấm (`--bg #16191f`, thẻ `#1f232b`), cùng bố cục bo mềm.
 - Menu trái: Trang chủ / PDF / Soát văn bản; cuối menu: nút "Có bản mới vX" (khi đã tải xong bản cập nhật), **Cài đặt**,
-  số phiên bản nhỏ. Ở Trang chủ / Cài đặt menu rộng có chữ; vào trang làm việc thì thu gọn (icon + chữ nhỏ).
+  số phiên bản nhỏ. Menu rộng (có chữ) hoặc thu gọn (icon + chữ nhỏ) do người dùng bấm nút "Thu gọn / Mở rộng menu" ở cuối menu, nhớ ở localStorage `vanphong.navWide` — không tự đổi khi chuyển trang.
 - Mọi nút có chữ kèm icon `lucide-react` đứng trước. Không emoji làm icon.
 - Lời lẽ đời thường: "Che thông tin" (không phải "Redact"), "Chữ ký hợp lệ", "Lưu bản đã soát"…
 - Thông báo trạng thái bằng dải `.banner ok|warn|bad|info`; lỗi hiển thị tại chỗ.

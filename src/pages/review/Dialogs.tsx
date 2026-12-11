@@ -20,14 +20,16 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
   const tr = useT();
   const [p, setP] = useState<Profile>(() => ({ ...value, name: profileName(value) }));
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setP((x) => ({ ...x, [k]: v }));
-  const num = (k: "size" | "marginTop" | "marginBottom" | "marginLeft" | "marginRight", min: number, max: number, step = 1) => (
+  type NumKey = "size" | "marginTop" | "marginBottom" | "marginLeft" | "marginRight" | "spaceBefore" | "spaceAfter" | "titleSize";
+  const num = (k: NumKey, min: number, max: number, step = 1) => (
     <input type="number" min={min} max={max} step={step} value={p[k]}
       onChange={(e) => {
         const v = Number(e.target.value.replace(",", "."));
         if (Number.isFinite(v)) set(k, v);
       }} />
   );
-  const check = (k: "paperA4" | "justify" | "normalizeSize" | "unifyFonts" | "removeColors" | "removeHighlight", label: TKey) => (
+  type CheckKey = "paperA4" | "justify" | "normalizeSize" | "unifyFonts" | "removeColors" | "removeHighlight" | "contractLayout" | "pageNumbers";
+  const check = (k: CheckKey, label: TKey) => (
     <label className="rv-check">
       <input type="checkbox" checked={p[k]} onChange={(e) => set(k, e.target.checked)} />
       <span>{tr(label)}</span>
@@ -35,7 +37,9 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
   );
   const spacingLabel = (s: number) => (s === 0 ? tr("review.keepAsIs") : vn(s));
   const valid = p.font.trim() !== "" && p.size >= 6 && p.size <= 72
-    && [p.marginTop, p.marginBottom, p.marginLeft, p.marginRight].every((m) => m >= 0 && m <= 80);
+    && [p.marginTop, p.marginBottom, p.marginLeft, p.marginRight].every((m) => m >= 0 && m <= 80)
+    && [p.spaceBefore, p.spaceAfter].every((s) => s >= 0 && s <= 72)
+    && (p.titleSize === 0 || (p.titleSize >= 6 && p.titleSize <= 72));
   return (
     <Modal title={tr("review.profileTitle")} onClose={onClose} width={560} footer={
       <>
@@ -52,6 +56,16 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
           <span>{tr("review.fName")}</span>
           <input type="text" autoFocus value={p.name} onChange={(e) => set("name", e.target.value)} />
         </label>
+        <div className="rv-field wide">
+          <span>{tr("review.fMode")}</span>
+          <Picker className="rv-picker" label={tr(p.mode === "conform" ? "review.modeConform" : "review.modeTemplate")} title={tr("review.fMode")}
+            items={(["conform", "template"] as const).map((m) => ({
+              id: m, label: tr(m === "conform" ? "review.modeConform" : "review.modeTemplate"), selected: p.mode === m,
+            }))}
+            onPick={(id) => set("mode", id as Profile["mode"])} />
+          <span className="muted small">{tr(p.mode === "conform" ? "review.modeConformHint" : "review.modeTemplateHint")}</span>
+        </div>
+        {p.mode === "template" && <>
         <label className="rv-field">
           <span>{tr("review.fFont")}</span>
           <input type="text" list="rv-fonts" value={p.font} onChange={(e) => set("font", e.target.value)} />
@@ -67,6 +81,18 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
             items={SPACINGS.map((s) => ({ id: String(s), label: spacingLabel(s), selected: s === p.lineSpacing }))}
             onPick={(id) => set("lineSpacing", Number(id))} />
         </div>
+        <label className="rv-field">
+          <span>{tr("review.fSpaceBefore")}</span>
+          {num("spaceBefore", 0, 72, 1)}
+        </label>
+        <label className="rv-field">
+          <span>{tr("review.fSpaceAfter")}</span>
+          {num("spaceAfter", 0, 72, 1)}
+        </label>
+        <label className="rv-field">
+          <span>{tr("review.fTitleSize")}</span>
+          {num("titleSize", 0, 72, 0.5)}
+        </label>
         <div className="rv-field">
           <span>{tr("review.fMargins")}</span>
           <div className="rv-margins">
@@ -76,6 +102,7 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
             <label>{tr("review.mRight")} {num("marginRight", 0, 80)}</label>
           </div>
         </div>
+        </>}
         <div className="rv-field wide rv-checks">
           {check("paperA4", "review.cA4")}
           {check("justify", "review.cJustify")}
@@ -83,6 +110,8 @@ export function ProfileModal({ value, onSave, onClose }: { value: Profile; onSav
           {check("unifyFonts", "review.cFonts")}
           {check("removeColors", "review.cColors")}
           {check("removeHighlight", "review.cHighlight")}
+          {check("contractLayout", "review.cContract")}
+          {check("pageNumbers", "review.cPageNumbers")}
         </div>
         <p className="muted small wide">{tr("review.profileNote")}</p>
       </div>

@@ -8,6 +8,7 @@
 //! - `track`  — ghi chỗ sửa dạng `w:del` / `w:ins`
 
 mod format;
+mod layout;
 mod spell;
 mod text;
 mod track;
@@ -35,7 +36,17 @@ struct Package {
     parts: BTreeMap<String, XmlDoc>,
     original: HashMap<String, String>,
     theme: (String, String),
+    /// Quan hệ của phần chính: (tên mục trong zip, nội dung gốc nếu có).
+    rels: (String, Option<String>),
+    /// Chân trang: (rId, tên mục).
+    footers: Vec<(String, String)>,
+    /// Tên mọi mục trong zip.
+    names: HashSet<String>,
+    /// Mục ghi thẳng (thêm mới hoặc thay nguyên): quan hệ, [Content_Types].xml, chân trang mới.
+    extra: BTreeMap<String, String>,
 }
+
+const REL_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 fn dir_of(p: &str) -> &str {
     p.rfind('/').map(|i| &p[..=i]).unwrap_or("")
@@ -108,15 +119,22 @@ impl Package {
         let mut styles = None;
         let mut others = vec![];
         let mut theme = None;
-        if let Some(r) = read(&format!("{base}_rels/{file}.rels")) {
-            let r = xml::parse(&r).map_err(|_| bad())?;
+        let mut footers = vec![];
+        let rels_name = format!("{base}_rels/{file}.rels");
+        let rels_src = read(&rels_name);
+        if let Some(r) = &rels_src {
+            let r = xml::parse(r).map_err(|_| bad())?;
             for rel in r.root.elements() {
                 if rel.raw_attr("TargetMode") == Some("External") {
                     continue;
                 }
                 let (Some(ty), Some(target)) = (rel.raw_attr("Type"), rel.raw_attr("Target")) else { continue };
                 let path = resolve(&base, &xml::unescape(target));
-                match ty.rsplit('/').next().unwrap_or("") {
+                let kind = ty.rsplit('/').next().unwrap_or("");
+                if kind == "footer" {
+                    footers.push((xml::unescape(rel.raw_attr("Id").unwrap_or("")), path.clone()));
+                }
+                match kind {
                     "styles" => styles = Some(path),
                     "header" | "footer" | "footnotes" | "endnotes" | "numbering" => others.push(path),
                     "theme" => theme = Some(path),
@@ -147,7 +165,21 @@ impl Package {
         }
         let styles = styles.filter(|s| parts.contains_key(s));
         others.retain(|o| parts.contains_key(o));
-        Ok(Package { bytes, main, styles, others, parts, original, theme })
+        footers.retain(|(_, p)| parts.contains_key(p));
+        let names = zip.file_names().map(|s| s.to_string()).collect();
+        Ok(Package {
+            bytes,
+            main,
+            styles,
+            others,
+            parts,
+            original,
+            theme,
+            rels: (rels_name, rels_src),
+            footers,
+            names,
+            extra: BTreeMap::new(),
+        })
     }
 
     fn doc(&self) -> &El {
@@ -158,7 +190,129 @@ impl Package {
         &mut self.parts.get_mut(&self.main).unwrap().root
     }
 
+    /// Số trang tự động ở chân trang. Trả về nhãn thay đổi (nếu có).
+    fn page_numbers(&mut self, p: &Profile) -> Option<String> {
+        if !p.page_numbers {
+            return None;
+        }
+        let (mut has, mut filled) = (false, false);
+        for (_, path) in &self.footers {
+            let Some(d) = self.parts.get_mut(path) else { continue };
+            xml::use_prefix_of(&d.root);
+            if layout::has_page_field(&d.root) {
+                has = true;
+            } else if layout::fill_page_placeholder(&mut d.root) {
+                filled = true;
+                has = true;
+            }
+        }
+        if filled {
+            return Some("Chân trang: thay chỗ \"Trang ???\" bằng số trang tự động".into());
+        }
+        if has {
+            return None;
+        }
+        let sz = ((p.size - 1.0).max(10.0) * 2.0).round() as u32;
+        let main = self.main.clone();
+        // chân trang mặc định các phần đang dùng
+        let mut used: Vec<String> = vec![];
+        let mut n_sect = 0;
+        {
+            let doc = &mut self.parts.get_mut(&main)?.root;
+            xml::use_prefix_of(doc);
+            let w = xml::wn("");
+            each_sect(doc, &mut |s| {
+                n_sect += 1;
+                let rid = s
+                    .elements()
+                    .filter(|r| r.is("footerReference") && r.attr("type").as_deref().unwrap_or("default") == "default")
+                    .find_map(|r| r.attrs.iter().find(|(k, _)| k.ends_with(":id") && !k.starts_with(&w)).map(|(_, v)| xml::unescape(v)));
+                if let Some(r) = rid {
+                    used.push(r);
+                }
+            });
+        }
+        if n_sect == 0 {
+            return None;
+        }
+        if !used.is_empty() {
+            // đã có chân trang nhưng chưa có số trang → thêm một dòng số trang
+            let mut done = false;
+            for (rid, path) in self.footers.clone() {
+                if !used.contains(&rid) {
+                    continue;
+                }
+                let Some(d) = self.parts.get_mut(&path) else { continue };
+                xml::use_prefix_of(&d.root);
+                d.root.children.push(xml::Node::El(layout::page_para(&p.font, sz)));
+                done = true;
+            }
+            return done.then(|| "Thêm số trang tự động vào chân trang".into());
+        }
+        // chưa có chân trang → tạo mới
+        let base = dir_of(&main).to_string();
+        let rels_src = self.rels.1.clone().unwrap_or_else(|| {
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into()
+        });
+        let ct_src = self.raw_entry("[Content_Types].xml")?;
+        let k = (1..).find(|k| !self.names.contains(&format!("{base}footer{k}.xml"))).unwrap();
+        let file = format!("footer{k}.xml");
+        let rid = (1..).map(|k| format!("rIdVp{k}")).find(|r| !rels_src.contains(&format!("\"{r}\""))).unwrap();
+        let rel = format!("<Relationship Id=\"{rid}\" Type=\"{REL_NS}/footer\" Target=\"{file}\"/>");
+        let ct = format!("<Override PartName=\"/{base}{file}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
+        let (Some(ri), Some(ci)) = (rels_src.rfind("</Relationships>"), ct_src.rfind("</Types>")) else { return None };
+        let doc = &mut self.parts.get_mut(&main)?.root;
+        xml::use_prefix_of(doc);
+        let rel_prefix = doc
+            .attrs
+            .iter()
+            .find(|(k, v)| k.starts_with("xmlns:") && v == REL_NS)
+            .map(|(k, _)| k[6..].to_string());
+        // phần tử footerReference trong mọi sectPr
+        let rp = match rel_prefix {
+            Some(x) => x,
+            None => {
+                let x = if doc.attrs.iter().any(|(k, _)| k == "xmlns:r") { "vpr" } else { "r" };
+                doc.attrs.push((format!("xmlns:{x}"), REL_NS.into()));
+                x.to_string()
+            }
+        };
+        each_sect(doc, &mut |s| {
+            let mut fr = El::w("footerReference");
+            fr.set_attr("type", "default");
+            fr.set_raw_attr(&format!("{rp}:id"), &rid);
+            let at = s
+                .children
+                .iter()
+                .rposition(|c| matches!(c, xml::Node::El(e) if e.is("headerReference") || e.is("footerReference")))
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            s.children.insert(at, xml::Node::El(fr));
+        });
+        let probe = El::new("w:ftr".into());
+        xml::use_prefix_of(&probe);
+        let para = layout::page_para(&p.font, sz);
+        let body = xml::write(&XmlDoc { bom: false, prolog: vec![], root: para, epilog: vec![] });
+        let footer = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<w:ftr xmlns:w=\"{}\" xmlns:r=\"{REL_NS}\">{body}</w:ftr>",
+            xml::W_NS
+        );
+        self.extra.insert(format!("{base}{file}"), footer);
+        self.extra.insert(self.rels.0.clone(), format!("{}{rel}{}", &rels_src[..ri], &rels_src[ri..]));
+        self.extra.insert("[Content_Types].xml".into(), format!("{}{ct}{}", &ct_src[..ci], &ct_src[ci..]));
+        Some("Thêm chân trang có số trang tự động (căn giữa)".into())
+    }
+
+    fn raw_entry(&self, name: &str) -> Option<String> {
+        let mut zip = zip::ZipArchive::new(Cursor::new(&self.bytes[..])).ok()?;
+        let mut f = zip.by_name(name).ok()?;
+        let mut s = String::new();
+        f.read_to_string(&mut s).ok()?;
+        Some(s)
+    }
+
     fn format(&mut self, p: &Profile) -> (Vec<Change>, format::Tally) {
+        let footer = self.page_numbers(p);
         let mut document = None;
         let mut styles = None;
         let mut others = vec![];
@@ -171,7 +325,7 @@ impl Package {
                 others.push(&mut d.root);
             }
         }
-        format::apply(format::Parts { document: document.unwrap(), styles, others }, self.theme.clone(), p)
+        format::apply(format::Parts { document: document.unwrap(), styles, others, footer }, self.theme.clone(), p)
     }
 
     fn write_zip(&self) -> Result<Vec<u8>, String> {
@@ -182,6 +336,12 @@ impl Package {
         for i in 0..src.len() {
             let f = src.by_index_raw(i).map_err(err)?;
             let name = f.name().to_string();
+            if let Some(s) = self.extra.get(&name) {
+                drop(f);
+                w.start_file(name, opts).map_err(err)?;
+                w.write_all(s.as_bytes()).map_err(|e| e.to_string())?;
+                continue;
+            }
             if let Some(doc) = self.parts.get(&name) {
                 let s = xml::write(doc);
                 if self.original.get(&name) != Some(&s) {
@@ -193,7 +353,24 @@ impl Package {
             }
             w.raw_copy_file(f).map_err(err)?;
         }
+        for (name, s) in &self.extra {
+            if !self.names.contains(name) {
+                w.start_file(name.as_str(), opts).map_err(err)?;
+                w.write_all(s.as_bytes()).map_err(|e| e.to_string())?;
+            }
+        }
         Ok(w.finish().map_err(err)?.into_inner())
+    }
+}
+
+/// Mọi `w:sectPr` của văn bản (cuối thân bài và trong dấu đoạn).
+fn each_sect(e: &mut El, f: &mut dyn FnMut(&mut El)) {
+    for c in e.elements_mut() {
+        if c.is("sectPr") {
+            f(c);
+        } else if c.is("body") || c.is("p") || c.is("pPr") || c.is("sdt") || c.is("sdtContent") {
+            each_sect(c, f);
+        }
     }
 }
 
@@ -247,39 +424,56 @@ fn analyze_pkg(mut pkg: Package, profile: &Profile) -> Analysis {
     let depths = text::field_depths(root, &paras);
     let mut texts = vec![];
     let mut issues = vec![];
+    let mut numbered = vec![];
     for (i, pr) in paras.iter().enumerate() {
-        let pt = text::para_text(text::get(root, &pr.path), depths[i]).0;
+        let p = text::get(root, &pr.path);
+        numbered.push(p.child("pPr").and_then(|x| x.child("numPr")).is_some());
+        let pt = text::para_text(p, depths[i]).0;
         for f in spell::check(&pt.chars) {
-            if !(f.start..f.end).all(|k| pt.locs[k].edit) {
-                continue; // trong trường tự động, chỗ đang theo dõi thay đổi… → không báo
+            if let Some(is) = make_issue(i, &pt, f) {
+                issues.push(is);
             }
-            let (edit, fixable) = match &f.sugg {
-                Some(s) => {
-                    let w: Vec<char> = f.wrong.chars().collect();
-                    let s: Vec<char> = s.chars().collect();
-                    let (p, we, se) = track::minimal_edit(&w, &s);
-                    let e = (f.start + p, f.start + we, s[p..se].iter().collect::<String>());
-                    let ok = pt.can_edit(e.0, e.1);
-                    (e, ok)
-                }
-                None => ((f.start, f.start, String::new()), false),
-            };
-            issues.push(Issue {
-                id: format!("{}-{}-{}", i, f.start, f.kind),
-                para: i,
-                start: f.start,
-                end: f.end,
-                wrong: f.wrong,
-                sugg: f.sugg,
-                kind: f.kind,
-                reason: f.reason,
-                fixable,
-                edit,
-            });
         }
         texts.push(pt);
     }
+    if profile.contract_layout {
+        for (i, f) in layout::numbering(&paras, &texts, &numbered) {
+            if let Some(is) = make_issue(i, &texts[i], f) {
+                issues.push(is);
+            }
+        }
+        issues.sort_by(|a, b| a.para.cmp(&b.para).then(a.start.cmp(&b.start)));
+    }
     Analysis { pkg, changes, tally, paras, depths, texts, issues }
+}
+
+fn make_issue(i: usize, pt: &PText, f: spell::Found) -> Option<Issue> {
+    if !(f.start..f.end).all(|k| pt.locs[k].edit) {
+        return None; // trong trường tự động, chỗ đang theo dõi thay đổi… → không báo
+    }
+    let (edit, fixable) = match &f.sugg {
+        Some(s) => {
+            let w: Vec<char> = f.wrong.chars().collect();
+            let s: Vec<char> = s.chars().collect();
+            let (p, we, se) = track::minimal_edit(&w, &s);
+            let e = (f.start + p, f.start + we, s[p..se].iter().collect::<String>());
+            let ok = pt.can_edit(e.0, e.1);
+            (e, ok)
+        }
+        None => ((f.start, f.start, String::new()), false),
+    };
+    Some(Issue {
+        id: format!("{}-{}-{}", i, f.start, f.kind),
+        para: i,
+        start: f.start,
+        end: f.end,
+        wrong: f.wrong,
+        sugg: f.sugg,
+        kind: f.kind,
+        reason: f.reason,
+        fixable,
+        edit,
+    })
 }
 
 #[derive(Serialize, Debug)]
@@ -288,6 +482,8 @@ pub struct PRun {
     b: bool,
     i: bool,
     u: bool,
+    /// Hiện chữ hoa (`w:caps`).
+    c: bool,
     sz: f32,
 }
 
@@ -305,7 +501,46 @@ pub struct PPara {
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Block {
     P(PPara),
-    Table { rows: Vec<Vec<Vec<PPara>>> },
+    Table {
+        rows: Vec<Vec<Vec<PPara>>>,
+        /// Bảng có kẻ viền (bảng ẩn viền dùng để dàn trang thì không).
+        borders: bool,
+        /// Độ rộng cột (tỉ lệ %, theo `w:tblGrid`).
+        cols: Vec<f32>,
+    },
+}
+
+/// Bảng có viền không: `w:tblBorders` của bảng, không có thì của kiểu bảng (styles.xml).
+fn table_borders(tbl: &El, styles: Option<&El>) -> bool {
+    let visible = |b: &El| b.elements().any(|x| !matches!(x.attr("val").as_deref(), Some("none" | "nil") | None));
+    let pr = tbl.child("tblPr");
+    if let Some(b) = pr.and_then(|p| p.child("tblBorders")) {
+        return visible(b);
+    }
+    let Some(id) = pr.and_then(|p| p.child("tblStyle")).and_then(|x| x.attr("val")) else { return false };
+    let mut cur = Some(id);
+    for _ in 0..10 {
+        let Some(c) = cur else { break };
+        let st = styles.and_then(|r| r.elements().find(|e| e.is("style") && e.attr("styleId").as_deref() == Some(c.as_str())));
+        let Some(st) = st else { return c == "TableGrid" };
+        if let Some(b) = st.child("tblPr").and_then(|p| p.child("tblBorders")) {
+            return visible(b);
+        }
+        cur = st.child("basedOn").and_then(|b| b.attr("val"));
+    }
+    false
+}
+
+fn table_cols(tbl: &El) -> Vec<f32> {
+    let ws: Vec<f32> = tbl
+        .child("tblGrid")
+        .map(|g| g.elements().filter(|c| c.is("gridCol")).filter_map(|c| c.attr("w")?.parse::<f32>().ok()).collect())
+        .unwrap_or_default();
+    let sum: f32 = ws.iter().sum();
+    if sum <= 0.0 || ws.iter().any(|w| *w <= 0.0) {
+        return vec![];
+    }
+    ws.iter().map(|w| w / sum * 100.0).collect()
 }
 
 #[derive(Serialize, Debug)]
@@ -368,6 +603,7 @@ fn preview(a: &Analysis) -> Vec<Block> {
                 b: rp.b == Some(true),
                 i: rp.i == Some(true),
                 u: rp.u == Some(true),
+                c: rp.caps == Some(true),
                 sz: rp.sz.unwrap_or(20) as f32 / 2.0,
             });
         }
@@ -381,10 +617,12 @@ fn preview(a: &Analysis) -> Vec<Block> {
         match &pr.tbl {
             Some(tp) => {
                 if cur_tbl.as_ref() != Some(&tp.tbl) {
-                    blocks.push(Block::Table { rows: vec![] });
+                    let el = text::get(root, &tp.tbl);
+                    xml::use_prefix_of(root);
+                    blocks.push(Block::Table { rows: vec![], borders: table_borders(el, styles_root), cols: table_cols(el) });
                     cur_tbl = Some(tp.tbl.clone());
                 }
-                if let Some(Block::Table { rows }) = blocks.last_mut() {
+                if let Some(Block::Table { rows, .. }) = blocks.last_mut() {
                     while rows.len() <= tp.row {
                         rows.push(vec![]);
                     }
@@ -438,6 +676,12 @@ fn report(a: &Analysis, id: String, name: String, path: Option<String>, p: &Prof
             "Chữ trong {} bảng giữ nguyên cỡ chữ, căn lề và giãn dòng (chỉ đổi font) để bảng không bị vỡ.",
             a.tally.tables
         ));
+    }
+    if a.tally.kept_landscape > 0 {
+        notes.push("Trang xoay ngang (phụ lục, bảng kê) giữ nguyên lề gốc để bảng không bị bóp hẹp.".into());
+    }
+    if !a.pkg.others.iter().all(|o| !o.contains("header") && !o.contains("footer")) {
+        notes.push("Bản xem trước chỉ hiện phần thân văn bản — đầu trang, chân trang, logo chìm vẫn giữ nguyên trong file lưu ra.".into());
     }
     Report {
         id,
@@ -682,7 +926,17 @@ mod tests {
 
     const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+    /// Mẫu "Áp theo mẫu" (các thông số của mẫu mặc định).
+    fn tpl() -> Profile {
+        Profile { mode: format::Mode::Template, ..Profile::default() }
+    }
+
     fn make_docx(body: &str, styles: Option<&str>) -> Vec<u8> {
+        make_docx_with(body, styles, &[])
+    }
+
+    /// `extra` = (tên mục, nội dung, quan hệ "Type" ngắn như "footer" — rỗng nếu không cần quan hệ).
+    fn make_docx_with(body: &str, styles: Option<&str>, extra: &[(&str, &str, &str)]) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let mut put = |n: &str, s: &str| {
@@ -698,8 +952,18 @@ mod tests {
         } else {
             ""
         };
+        let mut more = String::new();
+        for (k, (name, _, ty)) in extra.iter().enumerate() {
+            if !ty.is_empty() {
+                let target = name.strip_prefix("word/").unwrap_or(name);
+                more.push_str(&format!(r#"<Relationship Id="rId{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{ty}" Target="{target}"/>"#, k + 5));
+            }
+        }
         put("word/_rels/document.xml.rels", &format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{st_rel}</Relationships>"#));
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{st_rel}{more}</Relationships>"#));
+        for (name, src, _) in extra {
+            put(name, src);
+        }
         put("word/document.xml", &format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="{W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{body}</w:body></w:document>"#));
         if let Some(s) = styles {
@@ -751,13 +1015,13 @@ mod tests {
     }
 
     fn analyze(bytes: &[u8]) -> Analysis {
-        analyze_pkg(Package::load(Arc::new(bytes.to_vec())).unwrap(), &Profile::default())
+        analyze_pkg(Package::load(Arc::new(bytes.to_vec())).unwrap(), &tpl())
     }
 
     fn save(bytes: &[u8], ids: &[String], tag: &str) -> Vec<u8> {
         let d = tmp(tag);
         let out = d.join("out.docx");
-        let res = save_impl(Arc::new(bytes.to_vec()), None, &out, &Profile::default(), ids).unwrap();
+        let res = save_impl(Arc::new(bytes.to_vec()), None, &out, &tpl(), ids).unwrap();
         assert_eq!(res.failed, 0);
         assert_eq!(res.fixed, ids.len());
         std::fs::read(&out).unwrap()
@@ -777,21 +1041,29 @@ mod tests {
         let has = |s: &str| labels.iter().any(|l| l.contains(s));
         assert!(has("Khổ giấy Letter → A4"), "{labels:?}");
         assert!(has("Lề trái 25,4 mm → 30 mm"), "{labels:?}");
-        assert!(has("Lề phải 25,4 mm → 15 mm"), "{labels:?}");
+        assert!(has("Lề phải 25,4 mm → 20 mm"), "{labels:?}");
         assert!(has("Đổi font Arial → Times New Roman"), "{labels:?}");
         assert!(has("Cỡ chữ 12 → 13 (1 đoạn)"), "{labels:?}");
         assert!(has("Căn đều hai bên (1 đoạn)"), "{labels:?}");
-        assert!(has("Giãn dòng 1,5 → 1,15"), "{labels:?}");
+        assert!(has("Giãn dòng 1,5 → 1,3"), "{labels:?}");
+        assert!(has("Khoảng cách đoạn: trước 0 pt, sau 6 pt"), "{labels:?}");
+        assert!(has("Thêm chân trang có số trang tự động"), "{labels:?}");
         assert!(has("Bỏ màu chữ (1 chỗ)"), "{labels:?}");
         assert!(has("Bỏ tô nền"), "{labels:?}");
 
         let out = save(&src, &[], "fmt");
         let doc = part(&out, "word/document.xml");
         assert!(doc.contains(r#"<w:pgSz w:w="11906" w:h="16838"/>"#), "{doc}");
-        assert!(doc.contains(r#"w:left="1701""#) && doc.contains(r#"w:right="850""#) && doc.contains(r#"w:top="1134""#));
+        assert!(doc.contains(r#"w:left="1701""#) && doc.contains(r#"w:right="1134""#) && doc.contains(r#"w:top="1134""#));
         assert!(!doc.contains("FF0000") && !doc.contains("w:highlight"));
         assert!(doc.contains(r#"<w:jc w:val="both"/>"#));
-        assert!(doc.contains(r#"<w:spacing w:line="276" w:lineRule="auto"/>"#));
+        assert!(doc.contains(r#"<w:spacing w:line="312" w:lineRule="auto" w:after="120"/>"#), "{doc}");
+        // chân trang mới có số trang tự động, được gắn vào phần văn bản
+        let ft = part(&out, "word/footer1.xml");
+        assert!(ft.contains(" PAGE ") && ft.contains(r#"<w:jc w:val="center"/>"#), "{ft}");
+        assert!(doc.contains(r#"<w:footerReference w:type="default" r:id="rIdVp1"/>"#), "{doc}");
+        assert!(part(&out, "word/_rels/document.xml.rels").contains("footer1.xml"));
+        assert!(part(&out, "[Content_Types].xml").contains("/word/footer1.xml"));
         // tiêu đề giữ cỡ 16 và căn giữa; ô bảng giữ cỡ 10; font ký hiệu giữ nguyên
         assert!(doc.contains(r#"<w:jc w:val="center"/>"#) && doc.contains(r#"<w:sz w:val="32"/>"#));
         assert!(doc.contains(r#"<w:sz w:val="20"/>"#));
@@ -808,6 +1080,180 @@ mod tests {
         assert!(st.contains(r#"w:ascii="Times New Roman""#));
         // tệp khác chép nguyên
         assert_eq!(part(&out, "word/media/image1.png"), "PNGDATA");
+    }
+
+    /// Bố cục hợp đồng theo file mẫu "Hop_dong_mau_loi_format.docx": quốc hiệu, tiêu ngữ, tên hợp đồng, số – ngày,
+    /// các bên, điều khoản, mục đánh số lẫn lộn, bảng chữ ký lệch cột, chân trang "Trang ???".
+    #[test]
+    fn contract_layout() {
+        let p = |ppr: &str, rpr: &str, t: &str| format!(r#"<w:p><w:pPr>{ppr}</w:pPr><w:r><w:rPr>{rpr}</w:rPr><w:t xml:space="preserve">{t}</w:t></w:r></w:p>"#);
+        let cell = |w: u32, inner: &str| format!(r#"<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr><w:p>{inner}</w:p></w:tc>"#);
+        let br = "<w:r><w:br/></w:r>";
+        let body = [
+            p("", r#"<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:color w:val="1F4E79"/>"#, "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM"),
+            p(r#"<w:jc w:val="right"/>"#, r#"<w:i/><w:sz w:val="32"/>"#, "Độc lập - Tự do - Hạnh phúc"),
+            p(r#"<w:jc w:val="center"/>"#, r#"<w:b/><w:color w:val="FF0000"/><w:sz w:val="44"/>"#, "Hợp đồng dịch vụ tư vấn"),
+            p("", r#"<w:sz w:val="18"/>"#, "Số:  07/2026/HĐDV     Ngày ký: 11/12/2026"),
+            p("", "", "Căn cứ Bộ luật Dân sự năm 2015;"),
+            p(r#"<w:ind w:left="576"/>"#, "", "BÊN A: CÔNG TY TNHH MINH AN"),
+            p(r#"<w:ind w:left="576"/>"#, "", "Địa chỉ: 12 Lê Lợi, Hà Nội"),
+            p(r#"<w:ind w:right="1152"/>"#, r#"<w:sz w:val="20"/>"#, "BÊN B: NGUYỄN VĂN B"),
+            p("", "", "Điện thoại: 09xx xxx xxx"),
+            p("", "", "ĐIỀU 1. NỘI DUNG DỊCH VỤ"),
+            format!(r#"<w:p><w:pPr><w:spacing w:after="360" w:line="432" w:lineRule="auto"/></w:pPr>{}<w:r><w:t>1.1 Bên B tư vấn hồ sơ.</w:t><w:br/><w:t>1.2 Bên A cung cấp tài liệu.</w:t></w:r></w:p>"#, ""),
+            p("", r#"<w:rFonts w:ascii="Comic Sans MS" w:hAnsi="Comic Sans MS"/>"#, "Điều 2: PHÍ DỊCH VỤ VÀ THANH TOÁN"),
+            p("", "", "Phí dịch vụ là 10.000.000 đồng."),
+            p(r#"<w:jc w:val="right"/>"#, "", "ĐIỀU 3. QUYỀN VÀ NGHĨA VỤ"),
+            p("", "", "a) Bên A cung cấp hồ sơ đúng hạn."),
+            p("", "", "• Bên B bảo mật thông tin."),
+            p("", "", "3- Hai bên cùng phối hợp."),
+            p("", "", "ĐIỀU 5. ĐIỀU KHOẢN CHUNG"),
+            p("", "", "Hợp đồng có hiệu lực từ ngày ký."),
+            format!(
+                r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="1872"/><w:gridCol w:w="6912"/></w:tblGrid><w:tr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+                cell(4716, &r("BÊN A")),
+                cell(4716, &r("Bên B")),
+                cell(4716, &format!("{br}{br}{}{br}{br}{}", r("(Ký, ghi rõ họ tên)"), r("Nguyễn Văn A"))),
+                cell(4716, &format!("{}{br}{br}{br}{}", r("Ký tên: __________"), r("Nguyễn Văn B"))),
+            ),
+            r#"<w:sectPr><w:footerReference w:type="default" r:id="rId5"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="504" w:right="2016" w:bottom="1728" w:left="792" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>"#.to_string(),
+        ]
+        .concat();
+        let footer = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="{W}"><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Tahoma" w:hAnsi="Tahoma"/><w:i/><w:sz w:val="16"/></w:rPr><w:t xml:space="preserve">Trang ??? | TÀI LIỆU MẪU</w:t></w:r></w:p></w:ftr>"#
+        );
+        let src = make_docx_with(&body, Some(STYLES), &[("word/footer1.xml", &footer, "footer")]);
+        let a = analyze(&src);
+        let labels: Vec<String> = a.changes.iter().map(|c| c.label.clone()).collect();
+        let has = |s: &str| labels.iter().any(|l| l.contains(s));
+        for l in [
+            "Quốc hiệu, tiêu ngữ",
+            "Tên văn bản: căn giữa, in đậm, chữ hoa, cỡ 16",
+            "Số văn bản, ngày ký: căn giữa",
+            "Tên các bên: in đậm, căn trái (2 bên)",
+            "Thông tin các bên: bỏ thụt lề lệch nhau (1 dòng)",
+            "Tiêu đề điều: in đậm, chữ hoa, căn trái (4 điều)",
+            "thành đoạn riêng (1 chỗ)",
+            "Bảng chữ ký",
+            "Chân trang: thay chỗ \"Trang ???\"",
+        ] {
+            assert!(has(l), "thiếu \"{l}\" trong {labels:?}");
+        }
+        // lỗi đánh số
+        let num: Vec<&Issue> = a.issues.iter().filter(|i| i.kind == "num").collect();
+        let pairs: Vec<(String, Option<String>)> = num.iter().map(|i| (i.wrong.clone(), i.sugg.clone())).collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("Điều 2:".to_string(), Some("Điều 2.".to_string())),
+                ("a)".into(), Some("3.1".into())),
+                ("•".into(), Some("3.2".into())),
+                ("3-".into(), Some("3.3".into())),
+                ("ĐIỀU 5".into(), None),
+            ],
+            "{num:?}"
+        );
+        assert!(num[..4].iter().all(|i| i.fixable) && !num[4].fixable);
+
+        let ids: Vec<String> = num.iter().filter(|i| i.fixable).map(|i| i.id.clone()).collect();
+        let out = save(&src, &ids, "contract");
+        let doc = part(&out, "word/document.xml");
+        let before = view(&part(&src, "word/document.xml"), true);
+        let after = view(&doc, true);
+        assert!(after.contains("|1.1 Bên B tư vấn hồ sơ.|1.2 Bên A cung cấp tài liệu.|"), "{after}");
+        assert!(after.contains("|Điều 2. PHÍ DỊCH VỤ|") || after.contains("|Điều 2. PHÍ DỊCH VỤ VÀ THANH TOÁN|"), "{after}");
+        assert!(after.contains("|3.1 Bên A cung cấp hồ sơ đúng hạn.|3.2 Bên B bảo mật thông tin.|3.3 Hai bên cùng phối hợp.|"), "{after}");
+        assert!(after.contains("|BÊN A|Bên B|(Ký, ghi rõ họ tên)|Nguyễn Văn A|Ký tên: __________|Nguyễn Văn B|"), "{after}");
+        // từ chối mọi chỗ sửa → chữ y như gốc, chỉ khác chỗ tách đoạn / bỏ dòng trống trong ô chữ ký
+        let squash = |s: &str| s.replace('|', "");
+        assert_eq!(squash(&view(&doc, false)), squash(&before));
+        // quốc hiệu, tên hợp đồng: căn giữa, đậm, chữ hoa hiển thị; cỡ tên hợp đồng 16
+        let title = &doc[..doc.find("Hợp đồng dịch vụ").unwrap()];
+        let title = &title[title.rfind("<w:p>").unwrap()..];
+        assert!(title.contains(r#"<w:jc w:val="center"/>"#) && title.contains("<w:caps/>") && title.contains(r#"<w:sz w:val="32"/>"#), "{title}");
+        assert!(!doc.contains("w:ind w:left=\"576\"") && !doc.contains("1152"));
+        // bảng chữ ký: rộng bằng vùng chữ A4 (210 − 30 − 20 mm), hai cột bằng nhau, không tách dòng
+        assert!(doc.contains(r#"<w:tblW w:w="9071" w:type="dxa"/>"#), "{doc}");
+        assert!(doc.contains(r#"<w:gridCol w:w="4535"/><w:gridCol w:w="4536"/>"#));
+        assert!(doc.contains("<w:cantSplit/>") && doc.contains(r#"<w:tblLayout w:type="fixed"/>"#));
+        assert!(doc.contains(r#"w:before="1800""#));
+        // chân trang: số trang tự động, căn giữa, chữ còn lại giữ nguyên
+        let ft = part(&out, "word/footer1.xml");
+        assert!(ft.contains(" PAGE ") && ft.contains(r#"<w:jc w:val="center"/>"#) && ft.contains(" | TÀI LIỆU MẪU") && !ft.contains("???"), "{ft}");
+        assert!(ft.contains(">Trang </w:t>"), "{ft}");
+        // bản xem trước hiện chữ hoa
+        let rep = report(&a, "x".into(), "x.docx".into(), None, &tpl());
+        let Block::P(first) = &rep.blocks[0] else { panic!() };
+        assert!(first.runs[0].c);
+        // tắt nhận dạng bố cục → không tách đoạn, không báo lỗi đánh số
+        let off = Profile { contract_layout: false, page_numbers: false, ..tpl() };
+        let b = analyze_pkg(Package::load(Arc::new(src.clone())).unwrap(), &off);
+        assert!(b.issues.iter().all(|i| i.kind != "num"));
+        // 1 chỗ tách ở Điều 1 + 2 đoạn mới trong ô chữ ký (mỗi ô: dòng ghi chú + họ tên)
+        assert_eq!(a.paras.len(), b.paras.len() + 3);
+    }
+
+    /// File "HDKT EV-Info": bảng chữ ký ẩn viền, đã cân hai cột, có dòng trống làm chỗ ký → giữ nguyên thiết kế;
+    /// phần phụ lục xoay ngang ở cuối → bảng chữ ký (trang dọc) không lấy bề rộng trang ngang, lề trang ngang giữ nguyên.
+    #[test]
+    fn keeps_designed_sign_table_and_landscape_margins() {
+        let empty = r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr></w:p>"#;
+        let head = |t: &str| format!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>{t}</w:t></w:r></w:p>"#);
+        let cell = |t: &str| format!(r#"<w:tc><w:tcPr><w:tcW w:w="4484" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>{empty}{}{empty}{empty}{empty}</w:tc>"#, head(t));
+        let body = format!(
+            r#"<w:p><w:r><w:t>ĐIỀU 1: CHUNG</w:t></w:r></w:p><w:p><w:r><w:t>Hợp đồng lập thành 04 bộ.</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="4484"/><w:gridCol w:w="4485"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl><w:p><w:pPr><w:sectPr><w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="1021" w:right="1021" w:bottom="1021" w:left="1304" w:header="374" w:footer="215" w:gutter="0"/></w:sectPr></w:pPr></w:p><w:p><w:r><w:t>PHỤ LỤC: BẢNG GIÁ</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="16840" w:h="11907" w:orient="landscape"/><w:pgMar w:top="1304" w:right="1021" w:bottom="1021" w:left="1021" w:header="374" w:footer="215" w:gutter="0"/></w:sectPr>"#,
+            cell("ĐẠI DIỆN BÊN A"),
+            cell("ĐẠI DIỆN BÊN B")
+        );
+        let src = make_docx(&body, Some(STYLES));
+        let a = analyze(&src);
+        let before = a.paras.len();
+        let out = save(&src, &[], "designed");
+        let doc = part(&out, "word/document.xml");
+        // đủ 10 đoạn trong bảng (dòng trống chỗ ký còn nguyên), độ rộng & canh ô giữ nguyên
+        assert_eq!(doc.matches("<w:tc>").count(), 2);
+        assert_eq!(before, 2 + 10 + 2, "{doc}");
+        assert!(doc.contains(r#"<w:gridCol w:w="4484"/><w:gridCol w:w="4485"/>"#) && doc.contains(r#"<w:tblW w:w="0" w:type="auto"/>"#), "{doc}");
+        assert!(doc.contains(r#"<w:vAlign w:val="bottom"/>"#) && !doc.contains(r#"w:before="1800""#));
+        assert!(doc.contains("<w:cantSplit/>"));
+        // lề: trang dọc theo mẫu, trang ngang giữ nguyên
+        assert!(doc.contains(r#"<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701""#), "{doc}");
+        assert!(doc.contains(r#"<w:pgMar w:top="1304" w:right="1021" w:bottom="1021" w:left="1021""#), "{doc}");
+        // xem trước: bảng ẩn viền, cột chia đều
+        let rep = report(&a, "x".into(), "x.docx".into(), None, &tpl());
+        let t = rep.blocks.iter().find_map(|b| if let Block::Table { borders, cols, .. } = b { Some((*borders, cols.clone())) } else { None }).unwrap();
+        assert!(!t.0 && t.1.len() == 2 && (t.1[0] - 50.0).abs() < 0.1);
+        assert!(rep.notes.iter().any(|n| n.contains("xoay ngang")));
+    }
+
+    /// "Giữ kiểu": văn bản gần chuẩn → lề, giãn dòng, cỡ chữ, font Đông Á, style giữ nguyên;
+    /// chỉ sửa chỗ lệch (một đoạn Arial, một đoạn 12,5pt, tiêu đề chưa căn giữa).
+    #[test]
+    fn conform_keeps_document_style() {
+        let st = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="MS Mincho" w:cs="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="276" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Balloon"><w:name w:val="Balloon Text"/><w:rPr><w:rFonts w:ascii="Tahoma" w:hAnsi="Tahoma"/><w:sz w:val="16"/></w:rPr></w:style>"#;
+        let long = "Bên B đồng ý cung cấp cho Bên A thiết bị theo đúng chủng loại, số lượng, chất lượng và thời hạn đã nêu trong phụ lục đính kèm.";
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>HỢP ĐỒNG KINH TẾ</w:t></w:r></w:p><w:p>{0}</w:p><w:p>{0}</w:p><w:p>{0}</w:p><w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>{1}</w:t></w:r></w:p><w:p><w:r><w:rPr><w:sz w:val="25"/></w:rPr><w:t>{1}</w:t></w:r></w:p><w:p><w:r><w:rPr><w:i/><w:sz w:val="16"/></w:rPr><w:t>Ghi chú nhỏ cuối trang</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="1021" w:right="1021" w:bottom="1021" w:left="1304" w:header="374" w:footer="215" w:gutter="0"/></w:sectPr>"#,
+            r(long),
+            long
+        );
+        let src = make_docx(&body, Some(st));
+        let p = Profile::default();
+        assert_eq!(p.mode, format::Mode::Conform);
+        let out = tmp("conform").join("out.docx");
+        save_impl(Arc::new(src.clone()), None, &out, &p, &[]).unwrap();
+        let out = std::fs::read(&out).unwrap();
+        let doc = part(&out, "word/document.xml");
+        let styles = part(&out, "word/styles.xml");
+        // style, font Đông Á, lề, giãn dòng giữ nguyên
+        assert!(styles.contains(r#"w:eastAsia="MS Mincho""#) && styles.contains(r#"w:ascii="Tahoma""#), "{styles}");
+        assert!(doc.contains(r#"<w:pgMar w:top="1021" w:right="1021" w:bottom="1021" w:left="1304""#), "{doc}");
+        assert!(!doc.contains("w:line=") && !doc.contains("MS Mincho") && !doc.contains(r#"w:eastAsia="Times"#), "{doc}");
+        // ghi chú cỡ 8 giữ nguyên; đoạn 12,5pt → 12pt; đoạn Arial → Times New Roman
+        assert!(doc.contains(r#"<w:sz w:val="16"/>"#) && !doc.contains(r#"w:val="25""#), "{doc}");
+        assert!(!doc.contains("Arial") && doc.contains(r#"w:ascii="Times New Roman""#), "{doc}");
+        // tên văn bản: căn giữa (đã đậm sẵn)
+        assert!(doc.contains(r#"<w:jc w:val="center"/>"#), "{doc}");
     }
 
     #[test]
@@ -862,22 +1308,22 @@ mod tests {
         let src = d.join("hop-dong.docx");
         let bytes = make_docx(&format!("<w:p>{}</w:p>", r("Bên A sử lý hồ sơ.")), Some(STYLES));
         std::fs::write(&src, &bytes).unwrap();
-        let rep = analyze_cmd(Source { id: None, path: Some(src.to_string_lossy().into()), data: None, name: None }, Profile::default()).unwrap();
+        let rep = analyze_cmd(Source { id: None, path: Some(src.to_string_lossy().into()), data: None, name: None }, tpl()).unwrap();
         assert_eq!(rep.issues.len(), 1);
         let ids = vec![rep.issues[0].id.clone()];
-        let e = save_impl(Arc::new(bytes.clone()), src.to_str(), &src, &Profile::default(), &ids).unwrap_err();
+        let e = save_impl(Arc::new(bytes.clone()), src.to_str(), &src, &tpl(), &ids).unwrap_err();
         assert!(e.contains("file gốc"), "{e}");
         if cfg!(windows) {
             let upper = PathBuf::from(src.to_string_lossy().to_uppercase());
-            assert!(save_impl(Arc::new(bytes.clone()), src.to_str(), &upper, &Profile::default(), &ids).is_err());
+            assert!(save_impl(Arc::new(bytes.clone()), src.to_str(), &upper, &tpl(), &ids).is_err());
         }
         let out = d.join("hop-dong-da-soat.docx");
-        let res = save_impl(Arc::new(bytes.clone()), src.to_str(), &out, &Profile::default(), &ids).unwrap();
+        let res = save_impl(Arc::new(bytes.clone()), src.to_str(), &out, &tpl(), &ids).unwrap();
         assert_eq!(res.fixed, 1);
         assert_eq!(std::fs::read(&src).unwrap(), bytes, "file gốc phải giữ nguyên");
         validate(&std::fs::read(&out).unwrap()).unwrap();
         // mở lại theo id đã nhớ
-        let again = analyze_cmd(Source { id: Some(rep.id.clone()), path: None, data: None, name: None }, Profile::default()).unwrap();
+        let again = analyze_cmd(Source { id: Some(rep.id.clone()), path: None, data: None, name: None }, tpl()).unwrap();
         assert_eq!(again.id, rep.id);
         docx_close(rep.id);
     }
@@ -894,7 +1340,7 @@ mod tests {
     fn report_offsets_are_utf16() {
         let src = make_docx(&format!("<w:p>{}{}</w:p>", r("Mức lương 😀 "), r("trả trả hằng tháng")), None);
         let a = analyze(&src);
-        let rep = report(&a, "x".into(), "x.docx".into(), None, &Profile::default());
+        let rep = report(&a, "x".into(), "x.docx".into(), None, &tpl());
         assert_eq!(rep.issues.len(), 1, "{:?}", rep.issues);
         let Block::P(p) = &rep.blocks[0] else { panic!() };
         let full: String = p.runs.iter().map(|r| r.t.as_str()).collect();
@@ -947,7 +1393,7 @@ mod tests {
         let ids: Vec<String> = a.issues.iter().map(|i| i.id.clone()).collect();
         let d = tmp("lo");
         let out = d.join("lo.docx");
-        save_impl(Arc::new(src), None, &out, &Profile::default(), &ids).unwrap();
+        save_impl(Arc::new(src), None, &out, &tpl(), &ids).unwrap();
         let st = std::process::Command::new(soffice)
             .args(["--headless", "--convert-to", "pdf", "--outdir"])
             .arg(&d)

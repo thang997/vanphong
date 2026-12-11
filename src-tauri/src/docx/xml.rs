@@ -9,7 +9,7 @@ use std::cell::RefCell;
 
 pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     El(El),
     /// Text đã escape, đúng như trong file.
@@ -18,7 +18,7 @@ pub enum Node {
     Raw(String),
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct El {
     pub name: String,
     /// Giá trị thuộc tính dạng đã escape.

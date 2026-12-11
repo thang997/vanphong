@@ -94,6 +94,10 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
   const [printing, setPrinting] = useState<{ i: number; n: number } | null>(null);
   const printSignal = useRef({ cancelled: false });
   const fields = useRef(new Map<string, { page: number; rect: number[] }>());
+  /** Tăng khi đã đọc xong vị trí ô chữ ký → vẽ lại vùng chữ ký trên trang. */
+  const [fieldsVer, setFieldsVer] = useState(0);
+  /** Gắn vùng chữ ký (rê chuột / bấm như Adobe) vào một trang vừa vẽ — gọi từ sự kiện pdf.js. */
+  const decorateRef = useRef<(n: number) => void>(() => {});
   const trustVer = useTrustVersion();
   /* Chế độ Che thông tin (Redact.tsx): vùng đã chọn, công cụ, cách xử lý ảnh, đang chạy, kết quả lần trước. */
   const [redactOn, setRedactOn] = useState(false);
@@ -152,6 +156,9 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
       bus.on("scalechanging", () => requestAnimationFrame(() => setViewVer((v) => v + 1)));
       bus.on("rotationchanging", () => requestAnimationFrame(() => setViewVer((v) => v + 1)));
       bus.on("pagesinit", () => setViewVer((v) => v + 1));
+      // pdf.js xoá phần tử lạ trong trang mỗi lần vẽ lại (zoom, xoay) → gắn lại vùng chữ ký.
+      bus.on("pagerendered", (e: { pageNumber: number }) => decorateRef.current(e.pageNumber));
+      bus.on("annotationlayerrendered", (e: { pageNumber: number }) => decorateRef.current(e.pageNumber));
       bus.on("updatefindmatchescount", (e: { matchesCount: { current: number; total: number } }) => setMatches((m) => ({ ...m, ...e.matchesCount })));
       bus.on("updatefindcontrolstate", (e: { state: number; matchesCount?: { current: number; total: number } }) =>
         setMatches({ current: e.matchesCount?.current ?? 0, total: e.matchesCount?.total ?? 0, notFound: e.state === viewerLib.FindState.NOT_FOUND }));
@@ -162,16 +169,23 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
       setPages(p.numPages);
       setState("ready");
       // Vị trí ô chữ ký (để bấm chữ ký trong danh sách → nhảy tới đúng chỗ).
-      void p.getFieldObjects().then((objs) => {
-        fields.current.clear();
-        if (!objs) return;
-        const entries: [string, unknown[]][] = objs instanceof Map ? [...objs.entries()] : Object.entries(objs as Record<string, unknown[]>);
-        for (const [name, arr] of entries) {
-          for (const o of arr as { type?: string; page?: number; rect?: number[] }[]) {
-            if (o.type === "signature" && typeof o.page === "number" && o.rect) fields.current.set(name, { page: o.page, rect: o.rect });
+      // pdf.js không đưa ô chữ ký vào getFieldObjects (và không có khung) → đọc annotation từng trang, lấy ô kiểu "Sig".
+      // File không có biểu mẫu (AcroForm) thì không có ô chữ ký → bỏ qua.
+      fields.current.clear();
+      void (async () => {
+        const info = (await p.getMetadata()).info as { IsAcroFormPresent?: boolean };
+        if (!info?.IsAcroFormPresent) return;
+        for (let n = 1; n <= p.numPages; n++) {
+          if (ctx.current?.pdf !== p) return; // đã mở file khác
+          const annots = (await (await p.getPage(n)).getAnnotations()) as { fieldName?: string; fieldType?: string; rect?: number[] }[];
+          for (const a of annots) {
+            if (a.fieldType === "Sig" && a.fieldName && a.rect && !fields.current.has(a.fieldName)) {
+              fields.current.set(a.fieldName, { page: n - 1, rect: a.rect });
+            }
           }
         }
-      }).catch(() => {});
+        setFieldsVer((v) => v + 1);
+      })().catch(() => {});
     } catch (e) {
       const err = e as { name?: string; code?: number; message?: string };
       if (err?.name === "PasswordException") {
@@ -268,8 +282,10 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
     finally { setPrinting(null); }
   };
 
+  const fieldOf = (s: SigOut) =>
+    fields.current.get(s.field) ?? [...fields.current.entries()].find(([k]) => k.endsWith(s.field) || s.field.endsWith(k))?.[1];
   const jumpToSig = (s: SigOut) => {
-    const f = fields.current.get(s.field) ?? [...fields.current.entries()].find(([k]) => k.endsWith(s.field) || s.field.endsWith(k))?.[1];
+    const f = fieldOf(s);
     const c = ctx.current;
     if (!f || !c) return;
     c.viewer.scrollPageIntoView({ pageNumber: f.page + 1, destArray: [null, { name: "XYZ" }, f.rect[0] - 20, f.rect[3] + 40, null] });
@@ -279,6 +295,60 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
     setDetails(null);
     void docBytes(doc).then((b) => openPdfBytes(b.slice(0, s.revEnd), tr("pdf.signedVersionName", { name: doc.name, signer: s.signer ?? s.field })));
   };
+
+  /* ── Vùng chữ ký trên trang: rê chuột → viền + ghi chú trạng thái, bấm → thông tin chữ ký (giống Adobe) ── */
+  const openDetails = useRef<(s: SigOut) => void>(() => {});
+  openDetails.current = setDetails;
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c || state !== "ready") return;
+    // chữ ký → (trang, khung); bỏ chữ ký ẩn (khung rỗng)
+    const hits = (verify?.signatures ?? []).flatMap((s) => {
+      const f = fieldOf(s);
+      if (!f || f.rect.length < 4 || Math.abs(f.rect[2] - f.rect[0]) < 2 || Math.abs(f.rect[3] - f.rect[1]) < 2) return [];
+      return [{ s, page: f.page + 1, rect: f.rect }];
+    });
+    const decorate = (n: number) => {
+      const pv = c.viewer.getPageView(n - 1) as { div?: HTMLElement; viewport?: { width: number; height: number; convertToViewportPoint(x: number, y: number): number[] } } | undefined;
+      if (!pv?.div || !pv.viewport) return;
+      pv.div.querySelectorAll(":scope > .pdf-sig-hit").forEach((el) => el.remove());
+      const vp = pv.viewport;
+      for (const h of hits) {
+        if (h.page !== n) continue;
+        const [x1, y1] = vp.convertToViewportPoint(h.rect[0], h.rect[1]);
+        const [x2, y2] = vp.convertToViewportPoint(h.rect[2], h.rect[3]);
+        const s = h.s;
+        const lv = s.status === "invalid" ? "bad" : sigWarn(s) ? "warn" : "ok";
+        const who = s.kind === "timestamp" ? t("pdf.docTimestamp") : s.signer ?? s.field;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `pdf-sig-hit ${lv}`;
+        btn.style.left = `${(Math.min(x1, x2) / vp.width) * 100}%`;
+        btn.style.top = `${(Math.min(y1, y2) / vp.height) * 100}%`;
+        btn.style.width = `${(Math.abs(x2 - x1) / vp.width) * 100}%`;
+        btn.style.height = `${(Math.abs(y2 - y1) / vp.height) * 100}%`;
+        btn.setAttribute("aria-label", t("pdf.sigHitLabel", { name: who, state: sigStateText(s) }));
+        const tip = document.createElement("span");
+        tip.className = "pdf-sig-hit-tip";
+        // khung ở nửa dưới trang → ghi chú hiện phía trên
+        if (Math.min(y1, y2) > vp.height / 2) tip.classList.add("up");
+        const b = document.createElement("b");
+        b.textContent = sigStateText(s);
+        const line = document.createElement("span");
+        line.textContent = t("pdf.sigHitBy", { name: who });
+        const hint = document.createElement("span");
+        hint.className = "pdf-sig-hit-hint";
+        hint.textContent = t("pdf.sigHitHint");
+        tip.append(b, line, hint);
+        btn.append(tip);
+        btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openDetails.current(s); });
+        pv.div.append(btn);
+      }
+    };
+    decorateRef.current = decorate;
+    for (let n = 1; n <= c.pdf.numPages; n++) decorate(n);
+    return () => { decorateRef.current = () => {}; };
+  }, [verify, fieldsVer, state]);
 
   /* ── Che thông tin (xoá thật bằng MuPDF) ── */
   const toggleRedact = () => { setRedactOn((v) => !v); setRErr(""); window.getSelection()?.removeAllRanges(); };
@@ -353,7 +423,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
   ];
 
   return (
-    <div className="pdf-tab" ref={rootRef}>
+    <div className={`pdf-tab ${redactOn ? "redacting" : ""}`} ref={rootRef}>
       <div className="pdf-top" role="toolbar" aria-label={tr("pdf.toolbar")}>
         <span className="pdf-fname" title={doc.path || doc.name}><FileText />{doc.name}</span>
         <div className="pdf-chip" aria-label={tr("pdf.page")}>

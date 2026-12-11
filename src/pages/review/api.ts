@@ -2,7 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { getLang, t } from "../../store/lang";
 
 /** Mẫu định dạng — khớp `docx::format::Profile` phía Rust. */
+/** conform = giữ kiểu của văn bản, chỉ sửa chỗ lệch; template = đưa cả văn bản về đúng mẫu. */
+export type ProfileMode = "conform" | "template";
+
 export interface Profile {
+  mode: ProfileMode;
   name: string;
   paperA4: boolean;
   font: string;
@@ -20,9 +24,19 @@ export interface Profile {
   removeHighlight: boolean;
   unifyFonts: boolean;
   normalizeSize: boolean;
+  /** Khoảng cách trước / sau đoạn thân bài (pt). */
+  spaceBefore: number;
+  spaceAfter: number;
+  /** Cỡ chữ tên văn bản (pt); 0 = giữ nguyên. */
+  titleSize: number;
+  /** Nhận dạng bố cục hợp đồng (quốc hiệu, tên hợp đồng, các bên, điều khoản, bảng chữ ký) + soát đánh số. */
+  contractLayout: boolean;
+  /** Số trang tự động ở chân trang. */
+  pageNumbers: boolean;
 }
 
 export const DEFAULT_PROFILE: Profile = {
+  mode: "conform",
   name: "Hợp đồng chung",
   paperA4: true,
   font: "Times New Roman",
@@ -30,18 +44,25 @@ export const DEFAULT_PROFILE: Profile = {
   marginTop: 20,
   marginBottom: 20,
   marginLeft: 30,
-  marginRight: 15,
+  marginRight: 20,
   justify: true,
-  lineSpacing: 1.15,
+  lineSpacing: 1.3,
   removeColors: true,
   removeHighlight: true,
   unifyFonts: true,
   normalizeSize: true,
+  spaceBefore: 0,
+  spaceAfter: 6,
+  titleSize: 16,
+  contractLayout: true,
+  pageNumbers: true,
 };
 
-export interface PRun { t: string; b: boolean; i: boolean; u: boolean; sz: number }
+/** Run xem trước: `c` = hiện chữ hoa. */
+export interface PRun { t: string; b: boolean; i: boolean; u: boolean; c: boolean; sz: number }
 export interface PPara { i: number; align: "left" | "center" | "right" | "both"; heading: boolean; list: boolean; runs: PRun[] }
-export type Block = ({ type: "p" } & PPara) | { type: "table"; rows: PPara[][][] };
+/** Bảng: `borders` = có kẻ viền (bảng ẩn viền dùng để dàn trang thì không); `cols` = độ rộng cột (%). */
+export type Block = ({ type: "p" } & PPara) | { type: "table"; rows: PPara[][][]; borders: boolean; cols: number[] };
 
 export interface Issue {
   id: string;
@@ -52,7 +73,7 @@ export interface Issue {
   end: number;
   wrong: string;
   suggestion: string | null;
-  kind: "pair" | "telex" | "tone" | "syllable" | "dup" | "space";
+  kind: "pair" | "telex" | "tone" | "syllable" | "dup" | "space" | "num";
   reason: string;
   /** Sửa tự động được (ghi Track Changes). */
   fixable: boolean;
@@ -105,13 +126,16 @@ export const vn = (n: number) => {
 export const profileName = (p: Profile) => (p.name === DEFAULT_PROFILE.name ? t("review.defaultName") : p.name);
 
 export function profileLine(p: Profile) {
+  if (p.mode === "conform") return `${p.paperA4 ? "A4" : t("review.keepPaper")} · ${t("review.modeConform")}`;
   return `${p.paperA4 ? "A4" : t("review.keepPaper")} · ${p.font} ${vn(p.size)}`;
 }
 
 export function profileSummary(p: Profile) {
+  if (p.mode === "conform") return t("review.sumConform");
   const parts = [t("review.sumMargins", { m: [p.marginTop, p.marginBottom, p.marginLeft, p.marginRight].map(vn).join("/") })];
   if (p.justify) parts.push(t("review.sumJustify"));
   parts.push(p.lineSpacing > 0 ? t("review.sumSpacing", { n: vn(p.lineSpacing) }) : t("review.sumKeepSpacing"));
+  parts.push(t("review.sumParaSpacing", { b: vn(p.spaceBefore), a: vn(p.spaceAfter) }));
   return parts.join(" · ");
 }
 

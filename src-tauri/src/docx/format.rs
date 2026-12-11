@@ -1,16 +1,29 @@
 //! Chuẩn hoá định dạng theo mẫu: khổ giấy, lề, font, cỡ chữ, căn đều, giãn dòng, bỏ màu chữ / tô nền.
 //! KHÔNG đổi ký tự nào của nội dung — chỉ sửa `w:pPr`, `w:rPr`, `w:sectPr` và kiểu trong styles.xml.
 
+use super::layout::{self, Role};
 use super::text::{self, skip_subtree};
 use super::xml::{use_prefix_of, El, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// Cách chuẩn hoá.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Giữ kiểu của chính văn bản (font, cỡ chữ, giãn dòng, khoảng cách, lề phổ biến nhất); chỉ kéo chỗ lệch về đó.
+    #[default]
+    Conform,
+    /// Áp toàn bộ theo các thông số của mẫu.
+    Template,
+}
 
 /// Mẫu định dạng (người dùng sửa được ở "Đổi mẫu").
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Profile {
     pub name: String,
+    pub mode: Mode,
     /// Đổi khổ giấy sang A4 (giữ hướng ngang/dọc).
     pub paper_a4: bool,
     pub font: String,
@@ -28,25 +41,40 @@ pub struct Profile {
     pub remove_highlight: bool,
     pub unify_fonts: bool,
     pub normalize_size: bool,
+    /// Khoảng cách trước / sau đoạn thân bài (pt); âm = giữ nguyên.
+    pub space_before: f32,
+    pub space_after: f32,
+    /// Cỡ chữ tên văn bản ("HỢP ĐỒNG …") (pt); 0 = giữ nguyên.
+    pub title_size: f32,
+    /// Nhận ra bố cục hợp đồng: quốc hiệu, tiêu ngữ, tên văn bản, điều khoản, các bên, bảng chữ ký; soát đánh số.
+    pub contract_layout: bool,
+    /// Số trang tự động ở chân trang.
+    pub page_numbers: bool,
 }
 
 impl Default for Profile {
     fn default() -> Self {
         Profile {
             name: "Hợp đồng chung".into(),
+            mode: Mode::Conform,
             paper_a4: true,
             font: "Times New Roman".into(),
             size: 13.0,
             margin_top: 20.0,
             margin_bottom: 20.0,
             margin_left: 30.0,
-            margin_right: 15.0,
+            margin_right: 20.0,
             justify: true,
-            line_spacing: 1.15,
+            line_spacing: 1.3,
             remove_colors: true,
             remove_highlight: true,
             unify_fonts: true,
             normalize_size: true,
+            space_before: 0.0,
+            space_after: 6.0,
+            title_size: 16.0,
+            contract_layout: true,
+            page_numbers: true,
         }
     }
 }
@@ -86,6 +114,7 @@ pub struct RProps {
     pub b: Option<bool>,
     pub i: Option<bool>,
     pub u: Option<bool>,
+    pub caps: Option<bool>,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -93,6 +122,9 @@ pub struct PProps {
     pub jc: Option<String>,
     pub line: Option<(i64, String)>,
     pub outline: bool,
+    /// Khoảng cách trước / sau đoạn (twip).
+    pub before: Option<i64>,
+    pub after: Option<i64>,
 }
 
 #[derive(Default, Debug)]
@@ -160,6 +192,7 @@ impl Styles {
         p.b = r.child("b").map(on);
         p.i = r.child("i").map(on);
         p.u = r.child("u").map(on);
+        p.caps = r.child("caps").map(on);
         p
     }
 
@@ -222,12 +255,15 @@ fn merge_r(a: &mut RProps, b: &RProps) {
     if b.b.is_some() { a.b = b.b; }
     if b.i.is_some() { a.i = b.i; }
     if b.u.is_some() { a.u = b.u; }
+    if b.caps.is_some() { a.caps = b.caps; }
 }
 
 fn merge_p(a: &mut PProps, b: &PProps) {
     if b.jc.is_some() { a.jc = b.jc.clone(); }
     if b.line.is_some() { a.line = b.line.clone(); }
     if b.outline { a.outline = true; }
+    if b.before.is_some() { a.before = b.before; }
+    if b.after.is_some() { a.after = b.after; }
 }
 
 fn read_p(p: &El) -> PProps {
@@ -238,6 +274,8 @@ fn read_p(p: &El) -> PProps {
             Some((line, s.attr("lineRule").unwrap_or_else(|| "auto".into())))
         }),
         outline: p.child("outlineLvl").and_then(|o| o.attr("val")).and_then(|v| v.parse::<u8>().ok()).map(|v| v < 9).unwrap_or(false),
+        before: p.child("spacing").and_then(|s| s.attr("before")).and_then(|v| v.parse::<f64>().ok()).map(|v| v.round() as i64),
+        after: p.child("spacing").and_then(|s| s.attr("after")).and_then(|v| v.parse::<f64>().ok()).map(|v| v.round() as i64),
     }
 }
 
@@ -270,7 +308,28 @@ pub struct Tally {
     colors: usize,
     highlight: usize,
     other_fonts: usize,
+    /// Bảng thường (không tính bảng chữ ký).
     pub tables: usize,
+    para_spacing: usize,
+    splits: usize,
+    roles: BTreeMap<u8, usize>,
+    sign_tables: usize,
+    /// Số phần trang ngang giữ nguyên lề.
+    pub kept_landscape: usize,
+    /// Chân trang: nhãn thay đổi số trang (do `docx.rs` điền).
+    pub footer: Option<String>,
+}
+
+fn role_key(r: Role) -> u8 {
+    match r {
+        Role::Motto | Role::Slogan => 0,
+        Role::Title => 1,
+        Role::DocNo => 2,
+        Role::Party => 3,
+        Role::PartyInfo => 4,
+        Role::Article => 5,
+        _ => 9,
+    }
 }
 
 fn num(v: f64) -> String {
@@ -326,6 +385,51 @@ impl Tally {
                 count: *n,
             });
         }
+        if self.para_spacing > 0 {
+            let side = |x: f32| if x >= 0.0 { format!("{} pt", num(x as f64)) } else { "giữ nguyên".into() };
+            v.push(Change {
+                label: format!(
+                    "Khoảng cách đoạn: trước {}, sau {} ({} đoạn)",
+                    side(p.space_before),
+                    side(p.space_after),
+                    self.para_spacing
+                ),
+                count: self.para_spacing,
+            });
+        }
+        if self.splits > 0 {
+            v.push(Change {
+                label: format!("Tách mục đánh số đang nằm chung đoạn (xuống dòng bằng Shift+Enter) thành đoạn riêng ({} chỗ)", self.splits),
+                count: self.splits,
+            });
+        }
+        let conform = p.mode == Mode::Conform;
+        for (k, n) in &self.roles {
+            let label = match k {
+                0 if conform => format!("Quốc hiệu, tiêu ngữ, tên văn bản: căn giữa, in đậm ({n} dòng)"),
+                2 if conform => format!("Số văn bản, ngày ký: căn giữa ({n} dòng)"),
+                5 if conform => format!("Tiêu đề điều: in đậm ({n} điều)"),
+                3 | 4 if conform => continue,
+                0 => "Quốc hiệu, tiêu ngữ: căn giữa, in đậm".to_string(),
+                1 if p.title_size > 0.0 => format!("Tên văn bản: căn giữa, in đậm, chữ hoa, cỡ {}", num(p.title_size as f64)),
+                1 => "Tên văn bản: căn giữa, in đậm, chữ hoa".to_string(),
+                2 => "Số văn bản, ngày ký: căn giữa".to_string(),
+                3 => format!("Tên các bên: in đậm, căn trái ({n} bên)"),
+                4 => format!("Thông tin các bên: bỏ thụt lề lệch nhau ({n} dòng)"),
+                5 => format!("Tiêu đề điều: in đậm, chữ hoa, căn trái ({n} điều)"),
+                _ => continue,
+            };
+            v.push(Change { label, count: *n });
+        }
+        if self.sign_tables > 0 {
+            v.push(Change {
+                label: "Bảng chữ ký: hai cột bằng nhau, căn giữa, chừa chỗ ký, không tách sang trang sau".into(),
+                count: self.sign_tables,
+            });
+        }
+        if let Some(f) = &self.footer {
+            v.push(Change { label: f.clone(), count: 1 });
+        }
         if self.colors > 0 {
             v.push(Change { label: format!("Bỏ màu chữ ({} chỗ)", self.colors), count: self.colors });
         }
@@ -344,7 +448,7 @@ impl Tally {
 
 /* ── Sửa rPr ── */
 
-fn ensure_first<'a>(parent: &'a mut El, local: &str) -> &'a mut El {
+pub(super) fn ensure_first<'a>(parent: &'a mut El, local: &str) -> &'a mut El {
     let at = match parent.children.iter().position(|c| matches!(c, Node::El(e) if e.is(local))) {
         Some(i) => i,
         None => {
@@ -371,6 +475,16 @@ fn set_fonts(f: &mut El, font: &str) -> bool {
         }
     }
     changed
+}
+
+/// Giữ kiểu: chỉ đặt font chữ Latin (ascii, hAnsi, cs), không đụng font Đông Á — đổi font Đông Á làm đổi chiều cao dòng.
+fn set_latin(f: &mut El, font: &str) {
+    for a in ["asciiTheme", "hAnsiTheme", "cstheme"] {
+        f.remove_attr(a);
+    }
+    for a in ["ascii", "hAnsi", "cs"] {
+        f.set_attr(a, font);
+    }
 }
 
 /// Font trực tiếp là font ký hiệu (Wingdings, Symbol…) → không đụng.
@@ -401,7 +515,7 @@ fn has_text(r: &El) -> bool {
     r.elements().any(|t| t.is("t") && !t.text().trim().is_empty())
 }
 
-fn for_runs(el: &mut El, f: &mut dyn FnMut(&mut El)) {
+pub(super) fn for_runs(el: &mut El, f: &mut dyn FnMut(&mut El)) {
     for c in el.elements_mut() {
         if c.is("r") {
             f(c);
@@ -423,6 +537,20 @@ fn for_runs_ref<'a>(el: &'a El, out: &mut Vec<&'a El>) {
     }
 }
 
+/// Bỏ tô nền thật (nền trắng / tự động giữ nguyên: thường dùng để che logo chìm phía sau chữ).
+fn remove_shd(e: &mut El) -> usize {
+    let n = e.children.len();
+    e.children.retain(|c| match c {
+        Node::El(x) if x.is("shd") => {
+            let fill = x.attr("fill").unwrap_or_default().to_ascii_lowercase();
+            let pattern = x.attr("val").unwrap_or_default();
+            matches!(fill.as_str(), "" | "auto" | "ffffff") && matches!(pattern.as_str(), "" | "clear" | "nil")
+        }
+        _ => true,
+    });
+    n - e.children.len()
+}
+
 fn strip_color(rpr: &mut El, p: &Profile, t: &mut Tally, count: bool) {
     if p.remove_colors {
         let colored = rpr.child("color").map(|c| c.attr("val").as_deref() != Some("auto") || c.attr("themeColor").is_some());
@@ -434,7 +562,7 @@ fn strip_color(rpr: &mut El, p: &Profile, t: &mut Tally, count: bool) {
         }
     }
     if p.remove_highlight {
-        let n = rpr.remove_children("highlight") + rpr.remove_children("shd");
+        let n = rpr.remove_children("highlight") + remove_shd(rpr);
         if count {
             t.highlight += n;
         }
@@ -448,20 +576,25 @@ pub struct Parts<'a> {
     pub styles: Option<&'a mut El>,
     /// Đầu trang, chân trang, chú thích, đánh số: chỉ đổi font.
     pub others: Vec<&'a mut El>,
+    /// Nhãn thay đổi số trang ở chân trang (đã làm trước đó).
+    pub footer: Option<String>,
 }
 
 /// Chuẩn hoá toàn bộ; trả về danh sách thay đổi (chữ dễ hiểu).
 pub fn apply(parts: Parts, theme: (String, String), p: &Profile) -> (Vec<Change>, Tally) {
-    let mut t = Tally::default();
+    let mut t = Tally { footer: parts.footer, ..Default::default() };
     use_prefix_of(parts.styles.as_deref().unwrap_or(&*parts.document));
     let styles = Styles::new(parts.styles.as_deref(), theme);
     use_prefix_of(parts.document);
+    let eff = if p.mode == Mode::Conform { derive(parts.document, &styles, p) } else { p.clone() };
+    let p = &eff;
     document(parts.document, &styles, p, &mut t);
     if let Some(st) = parts.styles {
         use_prefix_of(st);
         styles_part(st, p, &mut t);
     }
-    if p.unify_fonts {
+    // đầu trang, chân trang, đánh số: chỉ đổi font khi áp theo mẫu (giữ kiểu thì dấu đầu dòng, logo… giữ nguyên)
+    if p.unify_fonts && p.mode == Mode::Template {
         for o in parts.others {
             use_prefix_of(o);
             fonts_everywhere(o, &p.font, &mut t.other_fonts);
@@ -470,15 +603,143 @@ pub fn apply(parts: Parts, theme: (String, String), p: &Profile) -> (Vec<Change>
     (t.list(p), t)
 }
 
+/// Giữ kiểu văn bản: chỉ sửa chỗ thật sự lệch — quốc hiệu, tiêu ngữ, tên văn bản, số – ngày chưa căn giữa; quốc hiệu,
+/// tên văn bản, tiêu đề điều chưa đậm. Trả về true nếu có đổi thấy được.
+fn conform_role(para: &mut El, role: Role, st: &Styles, pstyle: Option<&str>, jc: &str) -> bool {
+    let (center, bold) = match role {
+        Role::Motto | Role::Slogan | Role::Title => (true, true),
+        Role::DocNo => (true, false),
+        Role::Article => (false, true),
+        Role::Party => (false, false),
+        _ => return false,
+    };
+    let mut changed = false;
+    if matches!(role, Role::Article | Role::Party) {
+        ensure_first(para, "pPr").ensure_child("keepNext", PPR_ORDER); // không đổi gì nhìn thấy được
+    }
+    if center && jc != "center" {
+        ensure_first(para, "pPr").ensure_child("jc", PPR_ORDER).set_attr("val", "center");
+        changed = true;
+    }
+    if bold {
+        for_runs(para, &mut |r: &mut El| {
+            if has_text(r) && st.run_props(pstyle, r.child("rPr")).b != Some(true) {
+                let rpr = ensure_first(r, "rPr");
+                for n in ["b", "bCs"] {
+                    rpr.ensure_child(n, RPR_ORDER).remove_attr("val");
+                }
+                changed = true;
+            }
+        });
+    }
+    changed
+}
+
+/// Kiểu "chuẩn" của chính văn bản: giá trị phổ biến nhất ở thân bài (không tính tiêu đề, chữ trong bảng). Lề giữ
+/// nguyên, cỡ tên văn bản giữ nguyên; căn đều chỉ khi phần lớn đoạn văn đã căn đều.
+fn derive(doc: &El, st: &Styles, p: &Profile) -> Profile {
+    fn top<K: Clone + Ord>(m: &BTreeMap<K, usize>) -> Option<K> {
+        m.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(k, _)| k.clone())
+    }
+    let mut fonts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut sizes: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut lines: BTreeMap<(i64, String), usize> = BTreeMap::new();
+    let mut befores: BTreeMap<i64, usize> = BTreeMap::new();
+    let mut afters: BTreeMap<i64, usize> = BTreeMap::new();
+    let (mut both, mut left) = (0usize, 0usize);
+    for pr in text::paragraphs(doc) {
+        if pr.in_tbl {
+            continue;
+        }
+        let para = text::get(doc, &pr.path);
+        let ppr = para.child("pPr");
+        let pstyle = ppr.and_then(|x| x.child("pStyle")).and_then(|x| x.attr("val"));
+        let pp = st.para_props(pstyle.as_deref(), ppr);
+        if pp.outline || st.is_heading(pstyle.as_deref()) {
+            continue;
+        }
+        let jc = norm_jc(pp.jc.as_deref());
+        let mut runs = vec![];
+        for_runs_ref(para, &mut runs);
+        let mut len = 0;
+        let mut all_bold = true;
+        let mut per: Vec<(String, u32, usize)> = vec![];
+        for r in runs {
+            if !has_text(r) {
+                continue;
+            }
+            let n: usize = r.elements().filter(|x| x.is("t")).map(|x| x.text().chars().count()).sum();
+            let rp = st.run_props(pstyle.as_deref(), r.child("rPr"));
+            if rp.b != Some(true) {
+                all_bold = false;
+            }
+            len += n;
+            per.push((rp.font.unwrap_or_else(|| "Times New Roman".into()), rp.sz.unwrap_or(20), n));
+        }
+        if len == 0 || jc == "center" || jc == "right" || (all_bold && len <= 150) {
+            continue;
+        }
+        for (f, s, n) in per {
+            if !is_symbol_font(&f) {
+                *fonts.entry(f).or_default() += n;
+            }
+            *sizes.entry(s).or_default() += n;
+        }
+        *lines.entry(pp.line.clone().unwrap_or((240, "auto".into()))).or_default() += 1;
+        *befores.entry(pp.before.unwrap_or(0)).or_default() += 1;
+        *afters.entry(pp.after.unwrap_or(0)).or_default() += 1;
+        if len > 90 {
+            if jc == "both" { both += 1 } else { left += 1 }
+        }
+    }
+    let mut e = p.clone();
+    if let Some(f) = top(&fonts) {
+        e.font = f;
+    }
+    if let Some(s) = top(&sizes) {
+        e.size = s as f32 / 2.0;
+    }
+    e.line_spacing = match top(&lines) {
+        Some((l, r)) if r == "auto" => l as f32 / 240.0,
+        _ => 0.0,
+    };
+    e.space_before = top(&befores).map(|v| v as f32 / 20.0).unwrap_or(-1.0);
+    e.space_after = top(&afters).map(|v| v as f32 / 20.0).unwrap_or(-1.0);
+    e.justify = p.justify && both > left;
+    e.margin_top = 0.0;
+    e.margin_bottom = 0.0;
+    e.margin_left = 0.0;
+    e.margin_right = 0.0;
+    e.title_size = 0.0;
+    e
+}
+
 fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
     sections(doc, p, t);
+    if p.contract_layout {
+        if let Some(body) = doc.child_mut("body") {
+            t.splits = layout::split_breaks(body);
+            // giữ kiểu văn bản: không dàn lại ô chữ ký
+            if p.mode == Mode::Template {
+                layout::split_sign_cells(body);
+            }
+        }
+    }
     let paras = text::paragraphs(doc);
+    let roles = if p.contract_layout { layout::roles(doc, &paras) } else { vec![Role::Body; paras.len()] };
     let target_sz = (p.size * 2.0).round() as u32;
     let target_line = (p.line_spacing as f64 * 240.0).round() as i64;
+    let tw_of = |x: f32| (x >= 0.0).then(|| (x * 20.0).round() as i64);
+    let (sp_before, sp_after) = (tw_of(p.space_before), tw_of(p.space_after));
     let mut tables = BTreeSet::new();
-    for pr in &paras {
+    for (k, pr) in paras.iter().enumerate() {
+        let role = roles[k];
+        let sign = matches!(role, Role::SignHead | Role::Sign | Role::SignName);
+        let plain = matches!(role, Role::Body | Role::PartyInfo);
         if let Some(tb) = &pr.tbl {
-            tables.insert(tb.tbl.clone());
+            if !sign {
+                tables.insert(tb.tbl.clone());
+            }
         }
         let para = text::get_mut(doc, &pr.path);
         let ppr = para.child("pPr");
@@ -509,7 +770,7 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         let body = !pr.in_tbl;
 
         // căn đều
-        if p.justify && body && !heading && texty && jc == "left" {
+        if p.justify && body && plain && !heading && texty && jc == "left" {
             let ppr = ensure_first(para, "pPr");
             ppr.ensure_child("jc", PPR_ORDER).set_attr("val", "both");
             t.justify += 1;
@@ -527,10 +788,19 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
                 }
             }
         }
+        // khoảng cách trước / sau đoạn
+        if body && plain && texty && !heading {
+            let need_b = sp_before.filter(|b| pprops.before.unwrap_or(0) != *b);
+            let need_a = sp_after.filter(|a| pprops.after.unwrap_or(0) != *a);
+            if need_b.is_some() || need_a.is_some() {
+                layout::set_spacing(para, need_b, need_a);
+                t.para_spacing += 1;
+            }
+        }
         // tô nền đoạn
         if p.remove_highlight && body {
             if let Some(ppr) = para.child_mut("pPr") {
-                t.highlight += ppr.remove_children("shd");
+                t.highlight += remove_shd(ppr);
             }
         }
 
@@ -538,12 +808,19 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         let mut old_fonts = BTreeSet::new();
         let mut old_sizes = BTreeSet::new();
         let resize = p.normalize_size && body && !title;
+        let conform = p.mode == Mode::Conform;
         for_runs(para, &mut |r: &mut El| {
             let eff = st.run_props(pstyle.as_deref(), r.child("rPr"));
             let font = eff.font.clone().unwrap_or_else(|| "Times New Roman".into());
             let texty = has_text(r);
             let symbol = is_symbol_font(&font) || r.child("rPr").map(direct_symbol).unwrap_or(false);
-            if p.unify_fonts && !symbol {
+            if p.unify_fonts && !symbol && conform {
+                // giữ kiểu: chỉ sửa chữ đang hiện bằng font khác
+                if texty && font != p.font {
+                    old_fonts.insert(font.clone());
+                    set_latin(ensure_first(r, "rPr").ensure_child("rFonts", RPR_ORDER), &p.font);
+                }
+            } else if p.unify_fonts && !symbol {
                 if texty && font != p.font {
                     old_fonts.insert(font.clone());
                 }
@@ -552,7 +829,9 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
                 }
             }
             let sz = eff.sz.unwrap_or(20);
-            if resize && texty && sz != target_sz {
+            // giữ kiểu: chữ to / nhỏ hẳn là chủ ý (ghi chú, chữ ký…) → chỉ sửa chỗ lệch ≤ 1pt
+            let slip = !conform || sz.abs_diff(target_sz) <= 2;
+            if resize && texty && sz != target_sz && slip {
                 old_sizes.insert(sz);
                 let rpr = ensure_first(r, "rPr");
                 rpr.ensure_child("sz", RPR_ORDER).set_attr("val", &target_sz.to_string());
@@ -570,12 +849,12 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
         }
         // dấu đoạn (pPr/rPr): đổi theo, không đếm
         if let Some(mark) = para.child_mut("pPr").and_then(|x| x.child_mut("rPr")) {
-            if p.unify_fonts && !direct_symbol(mark) {
+            if p.unify_fonts && !conform && !direct_symbol(mark) {
                 if let Some(f) = mark.child_mut("rFonts") {
                     set_fonts(f, &p.font);
                 }
             }
-            if resize && mark.child("sz").is_some() {
+            if resize && !conform && mark.child("sz").is_some() {
                 mark.ensure_child("sz", RPR_ORDER).set_attr("val", &target_sz.to_string());
                 if mark.child("szCs").is_some() {
                     mark.ensure_child("szCs", RPR_ORDER).set_attr("val", &target_sz.to_string());
@@ -583,8 +862,22 @@ fn document(doc: &mut El, st: &Styles, p: &Profile, t: &mut Tally) {
             }
             strip_color(mark, p, t, false);
         }
+        // vai trò trong bố cục hợp đồng
+        let changed = if p.mode == Mode::Conform {
+            conform_role(para, role, st, pstyle.as_deref(), jc)
+        } else {
+            layout::apply_role(para, role, p)
+        };
+        if changed {
+            *t.roles.entry(role_key(role)).or_default() += 1;
+        }
     }
     t.tables = tables.len();
+    if p.contract_layout {
+        if let Some(body) = doc.child_mut("body") {
+            t.sign_tables = layout::sign_tables(body);
+        }
+    }
 }
 
 fn paper_name(w: i64, h: i64) -> String {
@@ -639,6 +932,12 @@ fn section(s: &mut El, p: &Profile, t: &mut Tally) {
     if targets.iter().all(|m| *m <= 0.0) {
         return;
     }
+    // trang ngang (thường là phụ lục, bảng kê): giữ lề gốc để bảng không bị bóp hẹp
+    let landscape = s.child("pgSz").map(|z| z.attr("orient").as_deref() == Some("landscape") || int(z, "w") > int(z, "h")).unwrap_or(false);
+    if landscape {
+        t.kept_landscape += 1;
+        return;
+    }
     let had = s.child("pgMar").is_some();
     let m = s.ensure_child("pgMar", SECT_ORDER);
     if !had {
@@ -661,7 +960,9 @@ fn section(s: &mut El, p: &Profile, t: &mut Tally) {
 }
 
 fn styles_part(root: &mut El, p: &Profile, t: &mut Tally) {
-    if p.unify_fonts {
+    // giữ kiểu: không sửa style, chỉ sửa từng chỗ chữ lệch trong thân văn bản
+    let fonts = p.unify_fonts && p.mode == Mode::Template;
+    if fonts {
         // font mặc định của văn bản
         let dd = ensure_first(root, "docDefaults");
         let rd = ensure_first(dd, "rPrDefault");
@@ -676,7 +977,7 @@ fn styles_part(root: &mut El, p: &Profile, t: &mut Tally) {
         let id = st.attr("styleId").unwrap_or_default().to_lowercase();
         let hyperlink = id.contains("hyperlink");
         let Some(rpr) = st.child_mut("rPr") else { continue };
-        if p.unify_fonts && !direct_symbol(rpr) {
+        if fonts && !direct_symbol(rpr) {
             if let Some(f) = rpr.child_mut("rFonts") {
                 set_fonts(f, &p.font);
             }

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { FileCheck2, FileText, House, Settings, type LucideIcon } from "lucide-react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { FileCheck2, FileText, House, PanelLeftClose, PanelLeftOpen, Settings, type LucideIcon } from "lucide-react";
 import { useNav, type Page } from "./store/nav";
 import { useT, type TKey } from "./store/lang";
 import { Home } from "./pages/Home";
@@ -18,6 +18,18 @@ const NAV: NavItem[] = [
   { id: "pdf", label: "nav.pdf", short: "nav.pdf", icon: FileText, color: "var(--pdf)" },
   { id: "review", label: "nav.review", short: "nav.reviewShort", icon: FileCheck2, color: "var(--word)" },
 ];
+const NAV_KEY = "vanphong.navWide";
+
+/** Menu rộng (có chữ) hay thu gọn: người dùng tự chọn, nhớ cho lần sau — không tự đổi theo trang. */
+function useNavWide() {
+  const [wide, setWide] = useState(() => localStorage.getItem(NAV_KEY) !== "0");
+  const toggle = () => setWide((w) => {
+    localStorage.setItem(NAV_KEY, w ? "0" : "1");
+    return !w;
+  });
+  return [wide, toggle] as const;
+}
+
 const SETTINGS: NavItem = { id: "settings", label: "nav.settings", short: "nav.settings", icon: Settings, color: "var(--muted)" };
 
 function PageSlot({ id, children }: { id: Page; children: ReactNode }) {
@@ -44,11 +56,10 @@ function NavButton({ n, wide }: { n: NavItem; wide: boolean }) {
 }
 
 export function App() {
-  const page = useNav((s) => s.page);
   const mounted = useNav((s) => s.mounted);
   const tr = useT();
   const version = useAppVersion();
-  const wide = page === "home" || page === "settings";
+  const [wide, toggleWide] = useNavWide();
   // Kiểm tra cập nhật: 3s sau khi mở + mỗi 30 phút (chỉ bản cài).
   useEffect(() => startUpdater(), []);
   return (
@@ -62,6 +73,11 @@ export function App() {
         <span className="grow" />
         <UpdateButton compact={!wide} />
         <NavButton n={SETTINGS} wide={wide} />
+        <button className="nav-item nav-toggle" onClick={toggleWide} title={tr(wide ? "nav.collapse" : "nav.expand")}
+          aria-expanded={wide}>
+          <span className="nav-ic">{wide ? <PanelLeftClose /> : <PanelLeftOpen />}</span>
+          {wide && <span className="nav-label">{tr("nav.collapse")}</span>}
+        </button>
         {version && <div className="nav-version" title={tr("settings.versionLine", { version })}>v{version}</div>}
       </nav>
       <main className="pages">

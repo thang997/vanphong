@@ -32,6 +32,7 @@ const ParaView = memo(function ParaView({ para, issues, states, sel, bodySize, o
       fontWeight: r.b ? 700 : undefined,
       fontStyle: r.i ? "italic" : undefined,
       textDecoration: r.u ? "underline" : undefined,
+      textTransform: r.c ? "uppercase" : undefined,
       fontSize: r.sz && Math.abs(r.sz - bodySize) > 0.01 ? `${r.sz / bodySize}em` : undefined,
     } as const;
     // cắt run tại ranh giới các lỗi
@@ -109,7 +110,8 @@ export function Paper({ blocks, issues, decisions, sel, profile, onPick }: Props
       }}>
         {blocks.map((b, i) =>
           b.type === "p" ? para(b) : (
-            <table key={`t${i}`} className="rv-tbl">
+            <table key={`t${i}`} className={`rv-tbl ${b.borders ? "" : "nb"}`}>
+              {b.cols.length > 0 && <colgroup>{b.cols.map((w, ci) => <col key={ci} style={{ width: `${w}%` }} />)}</colgroup>}
               <tbody>
                 {b.rows.map((row, ri) => (
                   <tr key={ri}>{row.map((cell, ci) => <td key={ci}>{cell.map(para)}</td>)}</tr>

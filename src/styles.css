@@ -271,6 +271,8 @@ button .spinner { width: 0.95em; height: 0.95em; border-width: 2px; border-color
 }
 .nav-update:hover:not(:disabled) { background: var(--ok-soft); border-color: var(--ok); }
 .nav-compact .nav-update { flex-direction: column; gap: 3px; padding: 7px 2px; font-size: var(--fs-label); justify-content: center; text-align: center; }
+.nav-toggle { color: var(--muted); }
+.nav-compact .nav-toggle { padding: 8px 2px; }
 .nav-version { color: var(--muted); font-size: var(--fs-label); padding: 6px 12px 0; }
 .nav-compact .nav-version { text-align: center; padding: 6px 0 0; font-size: var(--fs-label); }
 
