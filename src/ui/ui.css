@@ -1,0 +1,96 @@
+/* Component dùng chung (src/ui/*) — theo giao diện văn phòng: nền trắng, bo góc mềm, đổ bóng nhẹ. */
+
+/* ── Hộp thoại ── */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(16, 24, 40, 0.38);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 7vh 16px 16px; overflow: auto;
+}
+.modal {
+  max-width: 100%; background: var(--surface); border-radius: 14px;
+  box-shadow: var(--shadow-float); display: flex; flex-direction: column; outline: none;
+  max-height: calc(100vh - 7vh - 24px);
+}
+.modal-head {
+  display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 20px;
+  font-size: 16px; font-weight: 650; border-bottom: 1px solid var(--border);
+}
+.modal-body { padding: 16px 20px 18px; overflow: auto; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.confirm-msg { white-space: pre-line; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* ── Đang tải ── */
+.loading { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.loading-center { flex: 1; justify-content: center; padding: 24px; min-height: 80px; }
+.loading-row { padding: 10px 14px; font-size: 13px; }
+.loading-row .spinner, .loading-inline .spinner { width: 13px; height: 13px; }
+.loading-inline { display: inline-flex; gap: 7px; font-size: 13px; }
+
+/* ── Nhãn đổi không đổi bề rộng ── */
+.swap { display: inline-grid; }
+.swap > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 7px; }
+.swap > .swap-off { visibility: hidden; }
+
+/* ── Danh sách chọn ── */
+.picker { display: inline-flex; }
+.picker-btn { justify-content: space-between; gap: 6px; padding: 6px 8px 6px 10px; }
+.picker-btn .picker-caret { width: 14px; height: 14px; color: var(--muted); }
+.picker-menu {
+  z-index: 200; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-float); padding: 4px; overflow: auto; outline: none;
+}
+.picker-item { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 4px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
+.picker-item.hi { background: var(--surface-2); }
+.picker-item.on { color: var(--accent); font-weight: 600; }
+.picker-item.disabled { opacity: 0.45; cursor: default; }
+.picker-check { width: 18px; display: inline-flex; justify-content: center; }
+.picker-check svg.lucide { width: 14px; height: 14px; }
+
+/* ── Menu ── */
+.ctx {
+  position: fixed; z-index: 200; min-width: 220px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: var(--shadow-float); padding: 4px; outline: none;
+}
+.ctx-item { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
+.ctx-item.hi { background: var(--surface-2); }
+.ctx-item.danger { color: var(--danger); }
+.ctx-item.disabled { opacity: 0.45; cursor: default; }
+.ctx-icon { display: inline-flex; color: var(--muted); }
+.ctx-icon svg.lucide { width: 16px; height: 16px; }
+.ctx-hint { color: var(--muted); font-size: 12px; }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+/* ── Thanh kéo đổi kích thước ── */
+.splitter { flex: 0 0 auto; position: relative; z-index: 2; }
+.splitter.x { width: 5px; margin: 0 -2px; cursor: col-resize; }
+.splitter.y { height: 5px; margin: -2px 0; cursor: row-resize; }
+.splitter:hover, body.resizing .splitter { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+body.resizing { cursor: col-resize; user-select: none; }
+
+/* ── Thông báo nhỏ ── */
+.toast {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 300;
+  display: flex; align-items: center; gap: 9px; max-width: min(640px, calc(100vw - 40px));
+  padding: 10px 16px; border-radius: 10px; background: #1f2328; color: #fff;
+  box-shadow: var(--shadow-float); font-size: 13.5px; cursor: default;
+  animation: toast-in 0.16s ease-out;
+}
+.toast.ok svg.lucide { color: #7ee2a8; }
+.toast.warn svg.lucide { color: #f2cc60; }
+.toast.bad svg.lucide { color: #ff9a9a; }
+.toast.info svg.lucide { color: #9ec2ff; }
+.toast-text { font-weight: 600; }
+.toast-detail { color: #c9d1d9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* ── Khác ── */
+.mono { font-family: Consolas, "Cascadia Mono", Menlo, monospace; font-size: 12.5px; }
+.sel-text { user-select: text; cursor: text; }
+button.link-btn { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 500; gap: 5px; }
+button.link-btn:hover:not(:disabled) { background: none; text-decoration: underline; border: 0; }
+label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.seg { display: inline-flex; background: #eef0f3; border-radius: var(--radius-sm); padding: 2px; gap: 2px; }
+.seg > button { border: 0; background: transparent; padding: 5px 10px; border-radius: 6px; color: var(--muted); font-size: 13px; }
+.seg > button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.6); border: 0; color: var(--text); }
+.seg > button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
