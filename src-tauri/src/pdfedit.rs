@@ -48,13 +48,13 @@ pub async fn pdf_temp_bytes(request: tauri::ipc::Request<'_>) -> Result<String, 
     Ok(p.to_string_lossy().into_owned())
 }
 
-fn temp_dir() -> Result<PathBuf, String> {
+pub(crate) fn temp_dir() -> Result<PathBuf, String> {
     let d = std::env::temp_dir().join("vanphong-pdf");
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     Ok(d)
 }
 
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
 }
 

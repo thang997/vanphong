@@ -27,6 +27,8 @@
 .pdf-zoom .picker-btn:hover:not(:disabled) { background: var(--hover); border: 0; }
 .pdf-top button.ghost { padding: 6px 10px; color: var(--text-2); }
 .pdf-top button.ghost.on { background: var(--danger-soft); color: var(--danger); }
+/* Nút "Sửa chữ" đang bật: màu chính (không đỏ như Che thông tin — sửa chữ không xoá vĩnh viễn). */
+.pdf-top button.ghost.on.edit-on { background: var(--accent-soft); color: var(--accent); }
 .pdf-top button.icon-btn.on { background: var(--accent-soft); color: var(--accent); }
 .pdf-top-sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
 
@@ -219,6 +221,31 @@ button.icon-btn.danger:hover:not(:disabled) { color: var(--danger); background: 
 .pdf-redact-x:hover:not(:disabled) { background: var(--danger-solid-hover); border: 0; }
 .pdf-redact-x svg.lucide { width: 12px; height: 12px; }
 .pdf-redact-mark:hover .pdf-redact-x { display: inline-flex; }
+
+/* ── Sửa chữ (EditText.tsx): khung quanh từng dòng khi rê chuột, ô gõ đặt đúng chỗ dòng ── */
+.pdf-edit-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 0 0 auto; padding: 8px 12px;
+  background: var(--accent-soft); border-bottom: 1px solid var(--info-border);
+}
+.pdf-edit-title { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; color: var(--accent); }
+.pdf-tab.text-editing .pdf-sig-hit { display: none; }
+.pdf-edit-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.pdf-edit-line {
+  position: absolute; pointer-events: auto; padding: 0; margin: 0; min-width: 0; min-height: 0; cursor: text;
+  background: transparent; border: 1px dashed transparent; border-radius: var(--radius-paper);
+}
+.pdf-edit-line:hover:not(:disabled), .pdf-edit-line:focus-visible {
+  background: var(--paper-edit-soft); border-color: var(--paper-edit); outline: none;
+}
+.pdf-edit-layer.busy .pdf-edit-line { cursor: progress; }
+/* Ô gõ nằm trên trang giấy (luôn trắng) → màu giấy cố định qua biến --paper*. Rộng theo chữ (field-sizing). */
+.pdf-edit-input {
+  position: absolute; pointer-events: auto; field-sizing: content; padding: 0 3px; margin: 0; line-height: 1.2;
+  background: var(--paper); color: var(--paper-ink); border: 1.5px solid var(--paper-edit); border-radius: var(--radius-paper);
+  box-shadow: 0 0 0 3px var(--paper-edit-soft);
+}
+.pdf-edit-input:focus { border-color: var(--paper-edit); box-shadow: 0 0 0 3px var(--paper-edit-soft); }
+.pdf-edit-err { position: absolute; left: 12px; right: 12px; bottom: 12px; pointer-events: auto; }
 
 /* ── In: chỉ hiện các trang đã vẽ ra ảnh ── */
 .pdf-print-host { display: none; }

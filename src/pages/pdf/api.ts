@@ -80,6 +80,14 @@ export interface ToolStatus { supported: boolean; installed: boolean; size: numb
 export interface RedactCount { chars: number; text: string; images: number }
 export interface RedactResult { pages: { page: number; before: RedactCount; after: RedactCount }[] }
 
+/* ── Sửa chữ (PDFium — src-tauri/src/pdftext.rs) ── */
+/** Một dòng chữ sửa được. `rect` = [trái, dưới, phải, trên] toạ độ PDF. */
+export interface TextLine { text: string; rect: [number, number, number, number]; size: number; font: string; bold: boolean; italic: boolean; serif: boolean }
+/** Một lần sửa: trang 0-based, khung + chữ cũ (để tìm lại dòng), chữ mới (rỗng = xoá dòng). */
+export interface TextEdit { page: number; rect: [number, number, number, number]; old: string; text: string }
+export interface EditOutcome { keptFont: boolean; font: string; otherFamily: boolean; wider: boolean }
+export interface EditApplied { path: string; edits: EditOutcome[]; signed: boolean }
+
 export const pdfApi = {
   read: (path: string) => invoke<ArrayBuffer>("pdf_read", { path }),
   /** Gửi byte thô (không base64). */
@@ -108,4 +116,9 @@ export const pdfApi = {
   tempBytes: (bytes: Uint8Array) => invoke<string>("pdf_temp_bytes", bytes),
   redact: (args: { id: string; input: string; output: string; imageMethod: string; lineArt: boolean; marks: { page: number; rect: [number, number, number, number] }[] }) =>
     invoke<RedactResult>("pdf_redact", args),
+  /* ── Sửa chữ ── */
+  textLines: (path: string, page: number) => invoke<TextLine[]>("pdf_text_lines", { path, page }),
+  /** Áp mọi dòng đã sửa lên file gốc `source`. `out` null → file tạm xem trước; `prev` = file tạm lần trước (xoá). */
+  textApply: (args: { source: string; edits: TextEdit[]; out: string | null; prev: string | null }) =>
+    invoke<EditApplied>("pdf_text_apply", args),
 };

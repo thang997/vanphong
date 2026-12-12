@@ -40,6 +40,8 @@ p384 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 ecdsa = { version = "0.16", features = ["verifying"] }
 spki = "0.7"
 lopdf = "0.39"
+# Sửa chữ trong PDF (pdftext.rs): nạp pdfium.dll lúc chạy (scripts/get-pdfium.mjs). Bản 8179 phải khớp script.
+pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_8179", "thread_safe"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }

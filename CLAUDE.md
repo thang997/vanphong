@@ -95,8 +95,22 @@ Việc nặng (đọc/ghi file, kiểm chữ ký, xử lý .docx) chạy phía R
 - Lưu: gợi ý `<tên hợp đồng>-PL<số>.docx` cạnh hợp đồng; chặn lưu đè hợp đồng gốc. Test thật:
   `VP_DOCX=… VP_XLSX=… VP_OUT=… cargo test appendix_real -- --ignored --nocapture`.
 
+## Sửa chữ PDF — `src/pages/pdf/EditText.tsx`, `src-tauri/src/pdftext.rs` (khoá locale `pedit.*`)
+- Dùng PDFium (crate `pdfium-render`, gọi thẳng hàm `FPDF_*`, khoá chung `GATE`). `pdfium.dll` (bblanchon/pdfium-binaries
+  chromium/8179, kiểm SHA-256) do `scripts/get-pdfium.mjs` tải về `src-tauri/pdfium/` (gitignore; chạy ở postinstall,
+  beforeDev/BuildCommand), đóng gói qua `bundle.resources` kèm `pdfium-LICENSE.txt`.
+- Sửa từng dòng (không dàn lại đoạn). Danh sách sửa luôn áp lại từ file gốc → bản xem trước ở `%TEMP%\vanphong-pdf\edit-*.pdf`;
+  Hoàn tác = bỏ sửa cuối rồi áp lại. Mỗi sửa tìm lại dòng bằng chữ cũ + vị trí.
+- Font: ưu tiên dùng lại object chữ gốc của dòng (giữ font nhúng; mã ký tự lấy từ ToUnicode đảo ngược → `FPDFText_SetCharcodes`,
+  vì `SetText` không mã hoá được tiếng Việt vào font Identity-H của Word). Không được thì nhúng font Windows cùng họ, **đổi tên
+  thêm "-VP"** (PDFium gộp font trùng tên khi sinh nội dung → trỏ nhầm font). Sau khi sửa đọc lại để kiểm chữ.
+- Lưu: file chưa ký → lưu đầy đủ rồi lopdf dọn object mồ côi; file **có chữ ký → lưu nối thêm** (chữ ký bản cũ vẫn kiểm được,
+  app báo sửa sau khi ký). Không ghi đè file gốc. Hạn chế: dòng nhiều kiểu chữ gộp về một kiểu; nhúng nguyên font hệ thống
+  (+~0,7 MB/kiểu); không hỗ trợ PDF scan, font TCVN3/VNI, chữ xoay. Đang sửa chữ thì khoá Che thông tin.
+- Test thật: `VP_PDF=… VP_OUT=… cargo test pdftext_real -- --ignored --nocapture`.
+
 ## Lệnh
 - `npm run app:dev` — chạy app (Vite port 1440).
 - `npm run build` — typecheck + build frontend. `npm test` — vitest. `cargo test` trong `src-tauri`.
-- `npm run release` / `npm run ship` — phát hành bản tự cập nhật (xem trên). `npm run icons` — sinh lại icon.
+- `npm run release` / `npm run ship` — phát hành bản tự cập nhật (xem trên). `npm run icons` — sinh lại icon. `npm run pdfium` — tải pdfium.dll.
 - Chụp màn hình khi chạy: `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 npm run app:dev` rồi `node scripts/cdp-shot.mjs out.png "<js>"`.

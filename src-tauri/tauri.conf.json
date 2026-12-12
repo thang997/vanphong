@@ -4,9 +4,9 @@
   "version": "0.1.1",
   "identifier": "vn.pontea.vanphong",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "node scripts/get-pdfium.mjs && npm run dev",
     "devUrl": "http://localhost:1440",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "node scripts/get-pdfium.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -40,7 +40,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "pdfium/pdfium.dll": "pdfium.dll",
+      "pdfium/LICENSE.txt": "pdfium-LICENSE.txt"
+    }
   },
   "plugins": {
     "updater": {

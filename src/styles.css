@@ -65,6 +65,11 @@
   --toast-text: #ffffff;
   --toast-detail: #c9d1d9;
   --page-shadow: 0 2px 10px rgba(16, 24, 40, 0.18);
+  /* Ô sửa chữ đặt trên trang PDF (giấy luôn trắng → cùng giá trị ở cả hai theme). */
+  --paper: #ffffff;
+  --paper-ink: #111111;
+  --paper-edit: #1a73e8;
+  --paper-edit-soft: rgba(26, 115, 232, 0.12);
   /* Bo góc: vật càng lớn bo càng nhiều (DESIGN.md › Shapes). */
   --radius-paper: 2px;
   --radius-tag: 4px;
@@ -146,6 +151,10 @@
   --toast-text: #f2f4f8;
   --toast-detail: #b9c0cc;
   --page-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  --paper: #ffffff;
+  --paper-ink: #111111;
+  --paper-edit: #1a73e8;
+  --paper-edit-soft: rgba(26, 115, 232, 0.12);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-float: 0 10px 32px rgba(0, 0, 0, 0.5);
   color-scheme: dark;

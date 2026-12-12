@@ -7,6 +7,7 @@ mod mupdf;
 mod pdf;
 mod pdfedit;
 mod pdfsig;
+mod pdftext;
 mod procjob;
 mod update;
 
@@ -70,6 +71,8 @@ fn main() {
             // Che thông tin (pdfedit.rs) bằng MuPDF tải lần đầu (mupdf.rs).
             pdfedit::pdf_redact,
             pdfedit::pdf_temp_bytes,
+            pdftext::pdf_text_lines,
+            pdftext::pdf_text_apply,
             mupdf::mupdf_status,
             mupdf::mupdf_download,
             mupdf::mupdf_cancel,

@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   BadgeCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, Copy, EyeOff, FileClock, FileSignature, FileText, FolderOpen,
-  Info, LayoutGrid, ListTree, Lock, LockOpen, Minus, MoreHorizontal, PanelRight, Plus, Printer, RefreshCw, RotateCw, Search, Star, TriangleAlert, X,
+  Info, LayoutGrid, ListTree, Lock, LockOpen, Minus, MoreHorizontal, PanelRight, PenLine, Plus, Printer, RefreshCw, RotateCw, Search, Star, TriangleAlert, X,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useNav } from "../../store/nav";
@@ -14,7 +14,8 @@ import { confirmDialog } from "../../ui/confirm";
 import { copyText, toast } from "../../ui/toast";
 import { listNav, rowKey } from "../../ui/listNav";
 import { loadDocument, pdfjsLib, viewerLib } from "./pdfjs";
-import { pdfApi, type SigOut, type SigStatus, type VerifyOut } from "./api";
+import { pdfApi, type EditOutcome, type SigOut, type SigStatus, type TextEdit, type TextLine, type VerifyOut } from "./api";
+import { EditBar, EditLayer } from "./EditText";
 import { docBytes, fmtTime, getDoc, openPdfBytes, openPdfDialog, openPdfPath, setDefaultPdfApp, useTrustVersion, verifyDoc, type PdfTabInfo } from "./store";
 import { docSummary, providerOf, SigDetailsModal, SigIcon, sigStateText, sigWarn, TrustManagerModal } from "./SigDetails";
 import { printPdf } from "./print";
@@ -110,6 +111,18 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
   const [rErr, setRErr] = useState("");
   /** Tăng khi zoom / xoay / trang vẽ lại → lớp khung che tính lại vị trí. */
   const [viewVer, setViewVer] = useState(0);
+  /* Chế độ Sửa chữ (EditText.tsx + pdftext.rs): file gốc cho Rust đọc, các dòng đã sửa, file tạm đang xem trước,
+     kết quả dòng vừa sửa, đang chạy, lỗi, lần lưu trước. */
+  const [editOn, setEditOn] = useState(false);
+  const [editSrc, setEditSrc] = useState("");
+  const [edits, setEdits] = useState<TextEdit[]>([]);
+  const [work, setWork] = useState<string | null>(null);
+  const [lastOut, setLastOut] = useState<EditOutcome | null>(null);
+  const [eBusy, setEBusy] = useState("");
+  const [eErr, setEErr] = useState("");
+  const [eDone, setEDone] = useState<{ path: string; count: number; signed: boolean } | null>(null);
+  /** File kéo-thả (không có đường dẫn): byte gốc để trả lại khi thoát chế độ sửa. */
+  const origBytes = useRef<Uint8Array | null>(null);
   const addMarks = useCallback((m: RedactMark[]) => setMarks((x) => [...x, ...m]), []);
   const removeMark = useCallback((id: number) => setMarks((x) => x.filter((m) => m.id !== id)), []);
   const pageSt = useMemo(() => pageStore(), []);
@@ -119,8 +132,8 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
     localStorage.setItem(SIDE_KEY, s ?? "none");
   };
 
-  /* ── Mở tài liệu (lại khi nhập mật khẩu) ── */
-  const open = useCallback(async (password?: string) => {
+  /* ── Mở tài liệu (lại khi nhập mật khẩu; `keep` = giữ mức zoom + vị trí cuộn — nạp lại bản xem trước khi sửa chữ) ── */
+  const open = useCallback(async (password?: string, keep?: { scale: string; top: number; left: number }) => {
     if (!doc || !scrollRef.current || !viewerRef.current) return;
     setState("loading");
     try {
@@ -150,7 +163,11 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
         annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS,
       });
       link.setViewer(viewer);
-      bus.on("pagesinit", () => { viewer.currentScaleValue = "1"; }); // mặc định 100%
+      bus.on("pagesinit", () => {
+        viewer.currentScaleValue = keep?.scale ?? "1"; // mặc định 100%
+        const sc = scrollRef.current;
+        if (keep && sc) requestAnimationFrame(() => { sc.scrollTop = keep.top; sc.scrollLeft = keep.left; });
+      });
       bus.on("pagechanging", (e: { pageNumber: number }) => { setPage(e.pageNumber); setPageInput(String(e.pageNumber)); pageSt.set(e.pageNumber); });
       bus.on("scalechanging", (e: { scale: number; presetValue?: string }) => setZoom({ preset: e.presetValue ?? "", scale: e.scale }));
       bus.on("scalechanging", () => requestAnimationFrame(() => setViewVer((v) => v + 1)));
@@ -371,6 +388,95 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
     }
   };
 
+  /* ── Sửa chữ (PDFium, phía Rust): mỗi lần sửa → áp cả danh sách lên file gốc → file tạm → hiện file tạm ── */
+  const keepView = () => {
+    const c = ctx.current, sc = scrollRef.current;
+    return c && sc ? { scale: String(c.viewer.currentScaleValue || c.viewer.currentScale), top: sc.scrollTop, left: sc.scrollLeft } : undefined;
+  };
+  /** Hiện bản xem trước `path`, hoặc trở lại file gốc (null) — giữ zoom + vị trí cuộn. */
+  const showVersion = async (path: string | null) => {
+    if (!doc) return;
+    const keep = keepView();
+    doc.bytes = path ? new Uint8Array(await pdfApi.read(path)) : (origBytes.current ?? undefined);
+    await open(undefined, keep);
+  };
+  const errText = (e: unknown) => String(e instanceof Error ? e.message : e);
+  const startEdit = async () => {
+    if (!doc || eBusy) return;
+    if (redactOn) toggleRedact();
+    if (sigCount > 0 && !(await confirmDialog({
+      title: tr("pedit.signedTitle"), message: tr("pedit.signedMsg"), confirmLabel: tr("pedit.continue"), icon: <PenLine />, danger: false,
+    }))) return;
+    try {
+      // File kéo-thả: Rust cần đường dẫn → ghi byte ra file tạm.
+      const src = doc.path || (await pdfApi.tempBytes(doc.bytes ?? new Uint8Array()));
+      origBytes.current = doc.path ? null : (doc.bytes ?? null);
+      setEditSrc(src); setEdits([]); setWork(null); setLastOut(null); setEErr(""); setEDone(null);
+      setEditOn(true);
+    } catch (e) {
+      setEErr(errText(e));
+    }
+  };
+  /** Thoát chế độ sửa (còn dòng chưa lưu → hỏi), hiện lại file gốc. */
+  const endEdit = async () => {
+    if (eBusy) return;
+    if (edits.length && !(await confirmDialog({
+      title: tr("pedit.discardTitle"), message: tr("pedit.discardMsg", { count: edits.length }), confirmLabel: tr("pedit.discard"), danger: true,
+    }))) return;
+    const hadWork = work !== null;
+    setEditOn(false); setEdits([]); setWork(null); setLastOut(null); setEErr("");
+    if (hadWork) await showVersion(null).catch(() => {});
+    origBytes.current = null;
+  };
+  /** Áp danh sách dòng đã sửa (rỗng → về file gốc) và hiện bản xem trước. */
+  const applyEdits = async (list: TextEdit[]) => {
+    setEErr("");
+    setEBusy(tr("pedit.working"));
+    try {
+      if (!list.length) {
+        setEdits([]); setLastOut(null);
+        if (work !== null) { setWork(null); await showVersion(null); }
+        return;
+      }
+      const r = await pdfApi.textApply({ source: editSrc, edits: list, out: null, prev: work });
+      setEdits(list);
+      setWork(r.path);
+      setLastOut(r.edits[r.edits.length - 1] ?? null);
+      await showVersion(r.path);
+    } catch (e) {
+      setEErr(errText(e));
+    } finally {
+      setEBusy("");
+    }
+  };
+  const onLineEdit = (page: number, line: TextLine, text: string) =>
+    void applyEdits([...edits, { page: page - 1, rect: line.rect, old: line.text, text }]);
+  const saveEdits = async () => {
+    if (!doc || !edits.length || eBusy) return;
+    const stem = doc.name.replace(/\.pdf$/i, "");
+    const dir = doc.path ? doc.path.slice(0, Math.max(doc.path.lastIndexOf("\\"), doc.path.lastIndexOf("/")) + 1) : "";
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const out = await save({ title: tr("pedit.saveDialog"), defaultPath: `${dir}${stem}-da-sua.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    if (typeof out !== "string") return;
+    // Không bao giờ ghi đè file gốc.
+    if (doc.path && out.toLowerCase() === doc.path.toLowerCase()) { setEErr(tr("pedit.noOverwrite")); return; }
+    setEErr("");
+    setEBusy(tr("pedit.saving"));
+    try {
+      const r = await pdfApi.textApply({ source: editSrc, edits, out, prev: work });
+      const count = edits.length;
+      setEditOn(false); setEdits([]); setWork(null); setLastOut(null);
+      await showVersion(null).catch(() => {});
+      origBytes.current = null;
+      setEDone({ path: r.path, count, signed: r.signed });
+      void openPdfPath(r.path);
+    } catch (e) {
+      setEErr(errText(e));
+    } finally {
+      setEBusy("");
+    }
+  };
+
   /* ── Phím tắt (chỉ khi tab này đang hiện và đang ở trang PDF) ── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -423,7 +529,7 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
   ];
 
   return (
-    <div className={`pdf-tab ${redactOn ? "redacting" : ""}`} ref={rootRef}>
+    <div className={`pdf-tab ${redactOn ? "redacting" : ""} ${editOn ? "text-editing" : ""}`} ref={rootRef}>
       <div className="pdf-top" role="toolbar" aria-label={tr("pdf.toolbar")}>
         <span className="pdf-fname" title={doc.path || doc.name}><FileText />{doc.name}</span>
         <div className="pdf-chip" aria-label={tr("pdf.page")}>
@@ -465,8 +571,10 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
         )}
         <span className="grow" />
         <button className="ghost" title={tr("pdf.printTitle")} disabled={state !== "ready" || !!printing} onClick={() => void print()}><Printer />{tr("pdf.print")}</button>
-        <button className={`ghost ${redactOn ? "on" : ""}`} aria-pressed={redactOn} disabled={state !== "ready"} onClick={toggleRedact}
-          title={tr("pdf.redactTitle")}><EyeOff />{tr("pdf.redact")}</button>
+        <button className={`ghost ${editOn ? "on edit-on" : ""}`} aria-pressed={editOn} disabled={(state !== "ready" && !editOn) || !!eBusy}
+          onClick={() => void (editOn ? endEdit() : startEdit())} title={tr("pedit.buttonTitle")}><PenLine />{tr("pedit.button")}</button>
+        <button className={`ghost ${redactOn ? "on" : ""}`} aria-pressed={redactOn} disabled={state !== "ready" || editOn} onClick={toggleRedact}
+          title={editOn ? tr("pedit.redactBusy") : tr("pdf.redactTitle")}><EyeOff />{tr("pdf.redact")}</button>
         <span className="pdf-top-sep" />
         <button className={`icon-btn pdf-sig-btn ${summary ? `lv-${summary.level}` : ""}`} title={tr("pdf.sideSigs")} aria-label={tr("pdf.sideSigs")} onClick={() => setSide(side === "sigs" ? null : "sigs")}>
           {verifying ? <Spinner /> : <FileSignature />}
@@ -482,6 +590,34 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
           lineArt={lineArt} setLineArt={setLineArt} busy={rBusy}
           onUndo={() => setMarks((x) => x.slice(0, -1))} onClear={() => setMarks([])} onApply={() => void runRedact()} onClose={toggleRedact}
         />
+      )}
+      {editOn && (
+        <EditBar count={edits.length} busy={eBusy} onUndo={() => void applyEdits(edits.slice(0, -1))} onSave={() => void saveEdits()} onClose={() => void endEdit()} />
+      )}
+      {editOn && !eBusy && !eErr && !edits.length && (
+        <div className="banner info pdf-banner"><Info /><span className="grow">
+          {tr("pedit.hint")}
+          {sigCount > 0 && <span className="banner-hint">{tr("pedit.signedHint")}</span>}
+        </span></div>
+      )}
+      {editOn && !eErr && lastOut && (!lastOut.keptFont || lastOut.wider) && (
+        <div className="banner warn pdf-banner"><TriangleAlert /><div className="grow">
+          {!lastOut.keptFont && <div>{lastOut.otherFamily ? tr("pedit.otherFont", { font: lastOut.font }) : tr("pedit.sysFont", { font: lastOut.font })}</div>}
+          {lastOut.wider && <div className={lastOut.keptFont ? "" : "banner-hint"}>{tr("pedit.wider")}</div>}
+        </div></div>
+      )}
+      {eErr && <div className="banner bad pdf-banner"><TriangleAlert /><span className="grow">{tr("pedit.failed", { error: eErr })}</span>
+        <button className="icon-btn" title={tr("common.close")} aria-label={tr("common.close")} onClick={() => setEErr("")}><X /></button></div>}
+      {eDone && (
+        <div className="banner ok pdf-banner">
+          <CircleCheck />
+          <span className="grow">
+            {tr("pedit.done", { count: eDone.count })}{" "}
+            <span className="banner-hint">{tr(eDone.signed ? "pedit.doneSigned" : "pedit.doneClean")}</span>
+          </span>
+          <button onClick={() => void pdfApi.reveal(eDone.path)}><FolderOpen />{tr("common.openFolder")}</button>
+          <button className="icon-btn" title={tr("common.close")} aria-label={tr("common.close")} onClick={() => setEDone(null)}><X /></button>
+        </div>
       )}
       {redactOn && !rBusy && !rErr && !marks.length && (
         <div className="banner info pdf-banner"><Info /><span className="grow">{tr(rTool === "box" ? "pdf.redactHintBox" : "pdf.redactHintText")}</span></div>
@@ -522,6 +658,9 @@ export function PdfTab({ tab }: { tab: PdfTabInfo }) {
           </div>
           {redactOn && state === "ready" && ctx.current && scrollRef.current && (
             <RedactLayer scroll={scrollRef.current} viewer={ctx.current.viewer} marks={marks} tool={rTool} version={viewVer} onAdd={addMarks} onRemove={removeMark} />
+          )}
+          {editOn && state === "ready" && ctx.current && scrollRef.current && (
+            <EditLayer scroll={scrollRef.current} viewer={ctx.current.viewer} source={work ?? editSrc} version={viewVer} busy={!!eBusy} onEdit={onLineEdit} />
           )}
           {state === "loading" && <div className="pdf-overlay"><Loading label={tr("pdf.opening")} /></div>}
           {state === "error" && <div className="pdf-overlay"><div className="error-box pdf-error">{tr("pdf.openError", { error })}</div></div>}
